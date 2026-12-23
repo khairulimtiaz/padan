@@ -34,3 +34,5 @@ Push to `main`. Her wardrobe and history are stored on her phone and are not tou
 The repeat limits are `LOOK_DAYS` and `GARMENT_DAYS` at the top of `engine.js`. The starting colour and pattern opinions are in `PRIOR`.
 
 The fonts are DynaPuff and Nunito, under the SIL Open Font License (`fonts/LICENSE.txt`).
+
+When you change a script or the stylesheet, raise `?v=` in `index.html` and `sw.js`, and the `CACHE` number in `sw.js`, so phones never mix old and new files.
