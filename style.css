@@ -149,6 +149,7 @@ ol{margin:0;padding-inline-start:24px}
 .sheet .chip{justify-self:start}
 .banner.two{grid-template-columns:1fr auto}
 .gap-row{display:grid;grid-template-columns:86px 1fr;gap:14px;align-items:center}
+.high{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.high a{background:var(--petal);color:var(--ink);text-decoration:none;text-align:center;font-weight:800;font-size:16px;padding:13px 0;border-radius:22px;box-shadow:0 3px 0 var(--blush)}
 .looking{flex-wrap:nowrap}.tiny{flex:0 0 54px}
 .shop{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x proximity;margin-inline:-18px;padding:2px 18px 6px;scrollbar-width:none}.shop::-webkit-scrollbar{display:none}
 .shop a{flex:0 0 136px;scroll-snap-align:start;scroll-margin-left:18px;color:inherit;text-decoration:none;display:grid;gap:2px;align-content:start;font-size:14px;line-height:1.25}.shop img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:18px;background:var(--petal);margin-bottom:5px}.shop b{font-size:17px}.shop i{font-style:normal;color:var(--soft)}

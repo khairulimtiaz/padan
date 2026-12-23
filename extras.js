@@ -17,31 +17,35 @@ const Weather = (() => {
 
 const Shops = (() => {
   'use strict';
-  const NAMES = { 'www.aabcollection.com': 'Aab', 'www.podur.co.uk': 'Podur', 'amsons.co.uk': 'Amsons', 'www.hautehijab.com': 'Haute Hijab', 'www.nobodyschild.com': 'Nobody’s Child', 'www.albaray.co.uk': 'Albaray', 'lucyandyak.com': 'Lucy & Yak' };
-  const WHERE = { tudung: ['www.aabcollection.com', 'www.podur.co.uk', 'amsons.co.uk', 'www.hautehijab.com'], top: ['www.nobodyschild.com', 'lucyandyak.com', 'www.albaray.co.uk', 'www.aabcollection.com'], bottom: ['www.nobodyschild.com', 'www.albaray.co.uk', 'lucyandyak.com'], dress: ['www.aabcollection.com', 'www.nobodyschild.com', 'www.albaray.co.uk'], shoes: ['www.nobodyschild.com'] };
-  const ASK = { tudung: c => [`${c} hijab`, `${c} chiffon hijab`], top: c => [`${c} long sleeve top`, `${c} blouse`], bottom: c => [`${c} wide leg trousers`, `${c} maxi skirt`], dress: c => [`${c} maxi dress`], shoes: () => ['ballet flats', 'loafers'] };
+  const NAMES = { 'www.aabcollection.com': 'Aab', 'www.podur.co.uk': 'Podur', 'amsons.co.uk': 'Amsons', 'www.hautehijab.com': 'Haute Hijab' };
+  const WHERE = Object.keys(NAMES);
+  const ASK = c => [`${c} hijab`, `${c} chiffon hijab`];
   const SHADE = { cream: 'cream|ivory|ecru|vanilla|pearl|off.?white', beige: 'beige|sand|stone|camel|oat|taupe|mushroom|almond|nude|tan', navy: 'navy|midnight', black: 'black|ebony', white: 'white', grey: 'gr[ea]y|charcoal|graphite|slate', pink: 'pink|blush|rose|mauve', brown: 'brown|chocolate|chestnut|mocha|coffee', maroon: 'maroon|burgundy|wine|plum|port', lightblue: '(light|sky|baby|pale|powder|ice) ?blue', butter: 'butter|lemon|yellow' };
   const NO = /\b(mini|shorts?|crop(ped)?|sleeveless|cami|camisole|vest|halter|strap(py|less)?|backless|girls?|kids?|bab(y|ies)|sheer|mesh|lace|scoop|shoulder|check(ed)?|floral|flower|print(ed)?|stripe[ds]?|spots?|polka|gingham|houndstooth|animal|leopard|embroider(ed|y)|embellished|beaded|gift|cap|bonnet|undercap|pack|set|lounge|bandana|pinafore|slip|bodysuit|corset|bralette|pinstripe|plaid|tartan|men'?s|mens|magnets?|pins?|abaya)\b/i;
-  const NEED = { tudung: /hijab|shawl|scarf/i, top: /long.?sleeve|jumper|shirt|blouse|roll.?neck|funnel|cardigan|polo|knit|top/i, bottom: /trouser|skirt|jean|culotte/i, dress: /maxi|long.?sleeve|abaya|midi/i, shoes: /flat|loafer|trainer|boot|shoe|ballet/i };
+  const NEED = /hijab|shawl|scarf/i;
   const Q = 'query($q:String!)@inContext(country:GB){search(first:16,query:$q,types:PRODUCT,unavailableProducts:HIDE){nodes{...on Product{title onlineStoreUrl featuredImage{url(transform:{maxWidth:400})} priceRange{minVariantPrice{amount currencyCode}}}}}}';
   const word = c => c === 'lightblue' ? 'light blue' : c === 'butter' ? 'yellow' : c;
-  function tidy(nodes, type, colour) {
+  function tidy(nodes, colour) {
     const shade = colour && new RegExp('\\b(' + SHADE[colour] + ')', 'i');
-    return nodes.filter(p => p && p.title && p.onlineStoreUrl && /^https:\/\//.test(p.onlineStoreUrl) && p.featuredImage && /^https:\/\/cdn\.shopify\.com\//.test(p.featuredImage.url) && NEED[type].test(p.title) && !NO.test(p.title.replace(/baby blue/i, 'light blue')) && (!shade || shade.test(p.title)));
+    return nodes.filter(p => p && p.title && p.onlineStoreUrl && /^https:\/\//.test(p.onlineStoreUrl) && p.featuredImage && /^https:\/\/cdn\.shopify\.com\//.test(p.featuredImage.url) && NEED.test(p.title) && !NO.test(p.title.replace(/baby blue/i, 'light blue')) && (!shade || shade.test(p.title)));
   }
-  async function find(type, colour) {
+  async function find(colour) {
     const c = new AbortController(), t = setTimeout(() => c.abort(), 9000);
-    const per = await Promise.all(WHERE[type].map(async host => {
+    const per = await Promise.all(WHERE.map(async host => {
       try {
-        const got = await Promise.all(ASK[type](word(colour || '')).map(q => fetch(`https://${host}/api/2026-07/graphql.json`, { method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: Q, variables: { q } }), signal: c.signal }).then(r => r.json()).then(j => (j.data && j.data.search && j.data.search.nodes) || [])));
-        const seen = new Set(); return tidy(got.flat(), type, colour).filter(p => { const k = p.title.toLowerCase().replace(/\W/g, ''); return !seen.has(k) && seen.add(k); }).slice(0, 4).map(p => ({ title: p.title, url: p.onlineStoreUrl, img: p.featuredImage.url, shop: NAMES[host], price: new Intl.NumberFormat('en-GB', { style: 'currency', currency: p.priceRange.minVariantPrice.currencyCode }).format(p.priceRange.minVariantPrice.amount) }));
+        const got = await Promise.all(ASK(word(colour)).map(q => fetch(`https://${host}/api/2026-07/graphql.json`, { method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: Q, variables: { q } }), signal: c.signal }).then(r => r.json()).then(j => (j.data && j.data.search && j.data.search.nodes) || [])));
+        const seen = new Set(); return tidy(got.flat(), colour).filter(p => { const k = p.title.toLowerCase().replace(/\W/g, ''); return !seen.has(k) && seen.add(k); }).slice(0, 4).map(p => ({ title: p.title, url: p.onlineStoreUrl, img: p.featuredImage.url, shop: NAMES[host], price: new Intl.NumberFormat('en-GB', { style: 'currency', currency: p.priceRange.minVariantPrice.currencyCode }).format(p.priceRange.minVariantPrice.amount) }));
       } catch (e) { return null; }
     })); clearTimeout(t);
     if (per.every(x => x === null)) throw new Error('offline');
     const out = []; for (let i = 0; i < 4; i++) for (const l of per) if (l && l[i]) out.push(l[i]); return out.slice(0, 8);
   }
-  const more = (type, colour) => 'https://www.google.co.uk/search?tbm=shop&q=' + encodeURIComponent(`plain ${colour ? word(colour) : ''} ${{ tudung: 'chiffon hijab shawl', top: 'long sleeve top women', bottom: 'wide leg trousers women', dress: 'long sleeve maxi dress', shoes: 'flat shoes women' }[type]}`.replace(/\s+/g, ' '));
-  return { find, more, tidy };
+  // The high street has no open product feed, so these open each shop's own search, already filled in.
+  const SAY = { tudung: 'chiffon hijab', top: 'long sleeve top', bottom: 'wide leg trousers', dress: 'long sleeve maxi dress', shoes: 'ballet flats' };
+  const HIGH = [['Uniqlo', 'https://www.uniqlo.com/uk/en/search?q='], ['H&M', 'https://www2.hm.com/en_gb/search-results.html?department=ladies_all&q='], ['Zara', 'https://www.zara.com/uk/en/search?section=WOMAN&searchTerm='], ['M&S', 'https://www.marksandspencer.com/search?searchTerm=', "women's "]];
+  const high = (type, colour) => HIGH.map(([name, url, extra]) => ({ name, url: url + encodeURIComponent((extra || '') + (colour ? word(colour) + ' ' : '') + SAY[type]) }));
+  const more = colour => 'https://www.google.co.uk/search?tbm=shop&q=' + encodeURIComponent(`plain ${word(colour)} chiffon hijab shawl`);
+  return { find, more, high };
 })();
 
 /* Simple shapes for pieces she does not own yet. */

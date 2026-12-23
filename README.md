@@ -40,4 +40,4 @@ When you change a script or the stylesheet, raise `?v=` in `index.html` and `sw.
 
 ## What leaves the phone
 
-Nothing, until she turns on weather (the city's rounded coordinates go to Open-Meteo) or taps "Find one to buy" (a phrase such as "navy hijab" goes to the shops listed in `extras.js`). To add a shop, put it in `extras.js` and in the `connect-src` list in `index.html`. Weather data is by Open-Meteo, CC BY 4.0.
+Nothing, until she turns on weather (the city's rounded coordinates go to Open-Meteo) or looks for a tudung or taps a shop (a phrase such as "navy hijab" goes to that shop). To add a shop, put it in `extras.js` and in the `connect-src` list in `index.html`. Weather data is by Open-Meteo, CC BY 4.0.
