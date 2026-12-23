@@ -1,0 +1,35 @@
+# Padan
+
+Picks complete outfits from one person's wardrobe and learns from what she chooses. Plain HTML, CSS and JavaScript, with no build step, server or accounts.
+
+## Put it online
+
+1. Create a public GitHub repository and upload everything in this folder, keeping the `fonts` folder.
+2. In the repository, open Settings, then Pages. Choose "Deploy from a branch", `main`, `/ (root)`, and save.
+3. After a minute or two the page shows the app's link.
+
+**Never upload the wardrobe file or a backup.** They contain her photos, and the repository is public. `.gitignore` blocks them for git, but not for drag-and-drop uploads.
+
+## Set it up on her iPhone
+
+1. Open the link in Safari, tap Share, then "Add to Home Screen".
+2. Open Padan from the new icon. Do this before loading anything, because the icon and Safari can keep separate storage.
+3. Save `padan-wardrobe.json` to Files, then tap "Load my wardrobe file".
+
+## Updating
+
+Upload the changed files. Her wardrobe and history are stored on her phone and are not touched. Keep the database name, store names and item ids the same in `store.js`.
+
+## Files
+
+| File | Job |
+|---|---|
+| `engine.js` | Outfit rules, ranking, learning, backup checks. No screen code, so it can be tested in Node |
+| `store.js` | Saves to IndexedDB on the phone |
+| `photo.js` | Shrinks photos, removes plain backgrounds, guesses the colour |
+| `app.js`, `style.css` | Screens |
+| `sw.js` | Opens the app offline |
+
+The repeat limits are `LOOK_DAYS` and `GARMENT_DAYS` at the top of `engine.js`. The starting colour and pattern opinions are in `PRIOR`.
+
+The font is Gabarito, under the SIL Open Font License (`fonts/LICENSE.txt`).

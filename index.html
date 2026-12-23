@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f7d560">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Padan">
+<title>Padan</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="view" tabindex="-1"></main>
+<nav id="tabs" hidden aria-label="Main">
+  <button data-act="tab" data-tab="today">Today</button>
+  <button data-act="tab" data-tab="style">Style an item</button>
+  <button data-act="tab" data-tab="wardrobe">Wardrobe</button>
+</nav>
+<dialog id="sheet"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="pickPhoto" accept="image/*" hidden>
+<input type="file" id="pickFile" accept=".json,application/json" hidden>
+<noscript>Padan needs JavaScript turned on.</noscript>
+<script src="engine.js"></script>
+<script src="store.js"></script>
+<script src="photo.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
