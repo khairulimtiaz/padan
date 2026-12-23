@@ -85,6 +85,11 @@ function styleSet() { const k = ui.styleOuting + (ui.jacket ? '+j' : ''); const 
 const currentSet = () => ui.tab === 'style' ? styleSet() : todaySet();
 
 /* ---------- pieces of screen ---------- */
+const HEART = 'M12 20.5 4.2 12.9a5 5 0 0 1 7.1-7.1l.7.8.7-.8a5 5 0 0 1 7.1 7.1z';
+// Two cherries, after the print on her white top.
+const pal = (mood = 'smile') => { const eye = (x, y) => mood === 'happy' ? `<path d="M${x - 5} ${y + 2}q5-8 10 0" fill="none" stroke="#4b1424" stroke-width="3.4" stroke-linecap="round"/>` : `<circle class="blink" cx="${x}" cy="${y}" r="3.8" fill="#4b1424"/>`; const face = (x, y) => `${eye(x - 12, y)}${eye(x + 12, y)}<path d="M${x - 5} ${y + 7}q5 ${mood === 'happy' ? 9 : 6} 10 0" fill="${mood === 'happy' ? '#4b1424' : 'none'}" stroke="#4b1424" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="${x - 21}" cy="${y + 8}" rx="5.5" ry="3.6" fill="#ff9fae"/><ellipse cx="${x + 21}" cy="${y + 8}" rx="5.5" ry="3.6" fill="#ff9fae"/>`;
+  return `<svg class="pal" viewBox="0 0 200 172" aria-hidden="true"><g class="sway"><path d="M104 14C92 44 66 60 58 88M104 14c6 32 30 48 38 84" fill="none" stroke="#4c7a3d" stroke-width="7" stroke-linecap="round"/><path d="M104 15c18-19 48-16 62 4-18 17-46 16-62-4z" fill="#6d9f58"/><path d="M112 17c14 1 28 2 42 2" fill="none" stroke="#4c7a3d" stroke-width="3" stroke-linecap="round"/><circle cx="54" cy="122" r="40" fill="#d8304c"/><circle cx="145" cy="130" r="37" fill="#c4213c"/><path d="M27 106q6-13 18-16M121 114q5-11 15-14" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".75"/>${face(56, 124)}${face(146, 131)}</g></svg>`; };
+const titled = (html, mood) => `<div class="titled"><div>${html}</div>${pal(mood)}</div>`;
 const img = (i, cls = '') => `<img class="${cls}${i.cut ? '' : ' raw'}" src="${picture(i)}" alt="${esc(i.name)}" draggable="false">`;
 function board(its, tag = '') {
   const has = t => its.some(i => i.type === t);
@@ -92,11 +97,11 @@ function board(its, tag = '') {
 }
 const names = its => esc(its.map(i => i.name).join(', '));
 const notes = its => its.filter(i => i.note).map(i => `<p class="note">${esc(i.note)}</p>`).join('');
-const heart = (ids, attr) => { const on = likesOf(ids).length > 0; return `<button class="btn alt heart" data-act="heart" ${attr} aria-pressed="${on}" aria-label="Like this outfit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5 4.2 12.9a5 5 0 0 1 7.1-7.1l.7.8.7-.8a5 5 0 0 1 7.1 7.1z"/></svg></button>`; };
+const heart = (ids, attr) => { const on = likesOf(ids).length > 0; return `<button class="btn alt heart" data-act="heart" ${attr} aria-pressed="${on}" aria-label="Like this outfit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${HEART}"/></svg></button>`; };
 function pager(set) {
   return `<div class="pager ${set.list.length > 1 ? 'many' : ''}" tabindex="0" aria-label="Outfits, swipe sideways">${set.list.map((e, n) => {
     const its = e.ids.map(item), tag = e.fresh ? '<span class="tag new">Something new</span>' : e.repeat ? '<span class="tag">Worn recently</span>' : '';
-    return `<article class="card" aria-label="Outfit ${n + 1} of ${set.list.length}">${board(its, tag)}<div class="info"><div class="stack" style="gap:8px"><p class="names">${names(its)}</p>${notes(its)}</div><div class="acts"><button class="btn" data-act="wear" data-n="${n}">Wear this</button>${heart(e.ids, `data-n="${n}"`)}</div><div class="row between more">${ui.tab === 'style' && ui.anchor && item(ui.anchor).type === 'tudung' ? '<span></span>' : `<button class="link" data-act="swap" data-n="${n}">Other tudung</button>`}<button class="link" data-act="pair" data-n="${n}">Never pair…</button></div></div></article>`;
+    return `<article class="card" aria-label="Outfit ${n + 1} of ${set.list.length}">${board(its, tag)}<div class="info"><div class="stack gap-s"><p class="names">${names(its)}</p>${notes(its)}</div><div class="acts"><button class="btn" data-act="wear" data-n="${n}">Wear this</button>${heart(e.ids, `data-n="${n}"`)}</div><div class="row between more">${ui.tab === 'style' && ui.anchor && item(ui.anchor).type === 'tudung' ? '<span></span>' : `<button class="link" data-act="swap" data-n="${n}">Other tudung</button>`}<button class="link" data-act="pair" data-n="${n}">Never pair…</button></div></div></article>`;
   }).join('')}</div>`;
 }
 const chips = (all, on, act) => `<div class="chips">${all.map(([k, l]) => `<button class="chip" data-act="${act}" data-v="${k}" aria-pressed="${on === k}">${l}</button>`).join('')}</div>`;
@@ -105,7 +110,7 @@ function results(set, opts) {
   if (set.missing.length || !set.list.length) {
     const where = opts.outing === 'any' ? '' : ` marked for ${OUTING[opts.outing].toLowerCase()}`;
     const why = set.missing.length ? `You still need ${set.missing.join(' and ')}${where}.` : 'Every possible outfit here is ruled out by your “never pair” choices.';
-    return `<div class="in"><div class="panel"><h2>No complete outfit yet</h2><p>${esc(why)}</p><button class="btn" data-act="tab" data-tab="wardrobe">Open wardrobe</button></div></div>`;
+    return `<div class="in"><div class="panel empty">${pal()}<h2>No complete outfit yet</h2><p>${esc(why)}</p><button class="btn" data-act="tab" data-tab="wardrobe">Open wardrobe</button></div></div>`;
   }
   const anyShoes = S.items.some(i => i.type === 'shoes' && !i.hidden);
   return pager(set) + `<div class="in stack"><button class="btn alt wide" data-act="others">Show me others</button>${set.noShoes ? `<p class="small soft">${anyShoes ? 'None of your shoes are marked for this kind of outing.' : 'Add your shoes in Wardrobe and outfits will include them.'}</p>` : ''}${set.noJacket ? '<p class="small soft">None of your jackets are marked for this kind of outing.</p>' : ''}</div>`;
@@ -114,31 +119,31 @@ function results(set, opts) {
 /* ---------- screens ---------- */
 function welcome() {
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent), installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
-  if (ios && !installed && !ui.anyway) return `<div class="in stack" style="gap:20px;padding-top:8vh"><h1>Put Padan on your home screen first</h1><p>Your wardrobe is saved inside the app, so set it up in the place you’ll open it from.</p><ol class="stack" style="gap:8px"><li>Tap the Share button in Safari.</li><li>Choose “Add to Home Screen”.</li><li>Open Padan from its new icon.</li></ol><button class="link" data-act="anyway">Carry on in the browser instead</button></div>`;
-  return `<div class="in stack" style="gap:20px;padding-top:8vh"><h1>Your clothes, already matched</h1><p>Padan picks complete outfits from what you own and learns from what you choose. Your photos stay on this phone.</p><button class="btn wide" data-act="load">Load my wardrobe file</button><button class="btn alt wide" data-act="add">Add clothes one by one</button></div>`;
+  if (ios && !installed && !ui.anyway) return `<div class="in stack hello">${pal()}<h1>Put Padan on your home screen first</h1><p>Your wardrobe is saved inside the app, so set it up in the place you’ll open it from.</p><ol class="stack gap-s"><li>Tap the Share button in Safari.</li><li>Choose “Add to Home Screen”.</li><li>Open Padan from its new icon.</li></ol><button class="link" data-act="anyway">Carry on in the browser instead</button></div>`;
+  return `<div class="in stack hello">${pal("happy")}<h1>Your clothes, already matched</h1><p>Padan picks complete outfits from what you own and learns from what you choose. Your photos stay on this phone.</p><button class="btn wide" data-act="load">Load my wardrobe file</button><button class="btn alt wide" data-act="add">Add clothes one by one</button></div>`;
 }
 function todayScreen() {
   const head = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
   const worn = S.events.filter(e => e.kind === 'wear' && e.date === today()).sort((a, b) => a.t - b.t).pop();
   const its = worn && worn.ids.map(item);
-  if (worn && its.every(Boolean) && !ui.again) return `<div class="stack"><div class="in"><p class="soft">${head}</p><h1>You’re wearing this</h1></div><div class="in"><article class="card">${board(its)}<div class="info"><p class="names">${names(its)}</p>${notes(its)}<div class="acts"><button class="btn alt" style="background:#f3ecd2" data-act="unwear" data-id="${esc(worn.id)}">Undo</button><button class="btn" data-act="again">Pick another</button></div></div></article></div></div>`;
+  if (worn && its.every(Boolean) && !ui.again) return `<div class="stack"><div class="in">${titled(`<p class="soft">${head}</p><h1>You’re wearing this</h1>`, "happy")}</div><div class="in"><article class="card">${board(its)}<div class="info"><p class="names">${names(its)}</p>${notes(its)}<div class="acts"><button class="btn alt" data-act="unwear" data-id="${esc(worn.id)}">Undo</button><button class="btn" data-act="again">Pick another</button></div></div></article></div></div>`;
   const set = todaySet(), n = swipes();
-  return `<div class="stack"><div class="in"><p class="soft">${head}</p><h1>Where are you off to?</h1></div><div class="in">${chips(Object.entries(OUTING), ui.outing, 'outing').replace('</div>', jacketChip() + '</div>')}</div>${results(set, todayOpts())}${n < GOAL && !set.missing.length ? `<div class="in"><button class="banner" data-act="swipes"><span><b>Teach it your taste</b><br><span class="small">${n ? `${n} of ${GOAL} outfits rated` : `Rate ${GOAL} outfits, about 3 minutes`}</span></span><b>Start</b></button></div>` : ''}</div>`;
+  return `<div class="stack"><div class="in">${titled(`<p class="soft">${head}</p><h1>Where to today?</h1>`)}</div><div class="in">${chips(Object.entries(OUTING), ui.outing, 'outing').replace('</div>', jacketChip() + '</div>')}</div>${results(set, todayOpts())}${n < GOAL && !set.missing.length ? `<div class="in"><button class="banner" data-act="swipes">${pal()}<span><b>Teach it your taste</b><br><span class="small">${n ? `${n} of ${GOAL} outfits rated` : `Rate ${GOAL} outfits, about 3 minutes`}</span></span><b class="go">${n ? "Go on" : "Start"}</b></button></div>` : ''}</div>`;
 }
 const thumb = (i, act, pressed) => `<button class="thumb ${i.hidden ? 'off' : ''}" data-act="${act}" data-id="${esc(i.id)}"${pressed === undefined ? '' : ` aria-pressed="${pressed}"`}><span class="pic">${img(i)}</span><span>${esc(i.name)}${i.hidden ? ' (hidden)' : ''}</span></button>`;
-const byType = (act, list) => ['tudung', 'top', 'dress', 'bottom', 'outer', 'shoes'].map(t => { const l = list.filter(i => i.type === t); return l.length ? `<section class="stack" style="gap:8px"><h2>${TYPE_MANY[t]}</h2><div class="grid">${l.map(i => thumb(i, act)).join('')}</div></section>` : ''; }).join('');
+const byType = (act, list) => ['tudung', 'top', 'dress', 'bottom', 'outer', 'shoes'].map(t => { const l = list.filter(i => i.type === t); return l.length ? `<section class="stack gap-s sect"><h2>${TYPE_MANY[t]}</h2><div class="grid">${l.map(i => thumb(i, act)).join('')}</div></section>` : ''; }).join('');
 function styleScreen() {
   const a = ui.anchor && item(ui.anchor);
-  if (!a) { ui.anchor = null; return `<div class="in stack" style="gap:20px"><div><h1>Style an item</h1><p class="soft">Pick a piece and see outfits built around it.</p></div>${byType('anchor', S.items.filter(i => !i.hidden))}</div>`; }
+  if (!a) { ui.anchor = null; return `<div class="in stack gap-l"><div><h1>Style an item</h1><p class="soft">Pick a piece and see outfits built around it.</p></div>${byType('anchor', S.items.filter(i => !i.hidden))}</div>`; }
   const set = styleSet(), options = [['any', 'Anywhere'], ...E.OUTINGS.filter(o => a.goodFor.includes(o)).map(o => [o, OUTING[o]])];
-  return `<div class="stack"><div class="in"><button class="link" style="margin-left:-6px" data-act="unanchor">All items</button><h1>${esc(a.name)}</h1></div><div class="in">${chips(options, ui.styleOuting, 'styleOuting').replace('</div>', (a.type === 'outer' ? '' : jacketChip()) + '</div>')}</div>${results(set, styleOpts())}</div>`;
+  return `<div class="stack"><div class="in"><button class="link back" data-act="unanchor">All items</button><h1>${esc(a.name)}</h1></div><div class="in">${chips(options, ui.styleOuting, 'styleOuting').replace('</div>', (a.type === 'outer' ? '' : jacketChip()) + '</div>')}</div>${results(set, styleOpts())}</div>`;
 }
 function likedScreen() {
   const all = library(), f = ui.likedFor, list = f === 'all' ? all : all.filter(ids => ids.every(id => item(id).goodFor.includes(f)));
-  const body = !all.length ? `<div class="panel"><h2>Nothing here yet</h2><p>Outfits you say you’d wear are kept here. Tap the heart on a suggestion, or rate some outfits.</p><button class="btn" data-act="swipes">Rate outfits</button></div>` :
+  const body = !all.length ? `<div class="panel empty">${pal()}<h2>Nothing here yet</h2><p>Outfits you say you’d wear are kept here. Tap the heart on a suggestion, or rate some outfits.</p><button class="btn" data-act="swipes">Rate outfits</button></div>` :
     !list.length ? '<div class="panel"><p>None of your liked outfits are marked for this kind of outing.</p></div>' :
     `<div class="minis">${list.map(ids => { const its = ids.map(item); return `<button class="mini" data-act="openLiked" data-ids="${esc(ids.join(' '))}" aria-label="${names(its)}">${board(its)}</button>`; }).join('')}</div>`;
-  return `<div class="in stack" style="gap:16px"><div><h1>Outfits you’d wear</h1>${all.length ? `<p class="soft">${all.length} saved</p>` : ''}</div>${all.length ? chips([['all', 'All'], ...Object.entries(OUTING)], f, 'likedFor') : ''}${body}</div>`;
+  return `<div class="in stack gap-m"><div><h1>Outfits you’d wear</h1>${all.length ? `<p class="soft">${all.length} saved</p>` : ''}</div>${all.length ? chips([['all', 'All'], ...Object.entries(OUTING)], f, 'likedFor') : ''}${body}</div>`;
 }
 function likedSheet(ids) {
   const its = ids.map(item), key = E.lookKey(its), last = S.events.filter(e => e.kind === 'wear' && E.lookKey(e.ids.map(item).filter(Boolean)) === key).map(e => e.date).sort().pop(), n = last ? E.daysBetween(last, today()) : -1;
@@ -147,9 +152,9 @@ function likedSheet(ids) {
 function wardrobeScreen() {
   const recent = S.events.filter(e => e.kind === 'wear').sort((a, b) => b.t - a.t).slice(0, 10), last = S.meta.backup;
   const day = d => { const n = E.daysBetween(d, today()); return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : new Date(d + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
-  return `<div class="in stack" style="gap:22px"><div class="row between"><h1>Wardrobe</h1><button class="btn" data-act="add">Add item</button></div>${byType('edit', S.items)}
-  <section class="panel"><h2>Backup</h2><p>${last ? `Last backed up: ${day(last).toLowerCase()}.` : 'Not backed up yet.'} Everything is saved only on this phone, so keep a copy in Files or send it to someone you trust.</p><button class="btn" data-act="backup">Back up now</button><button class="btn alt" style="background:#f3ecd2" data-act="load">Load a file</button></section>
-  <section class="panel"><h2>Your taste</h2><p>${swipes()} outfits rated. ${swipes() < GOAL ? `Around ${GOAL} gives it a good start.` : 'Rate more whenever its picks feel off.'}</p><button class="btn alt" style="background:#f3ecd2" data-act="swipes">Rate outfits</button></section>
+  return `<div class="in stack gap-l"><div class="row between"><h1>Wardrobe</h1><button class="btn" data-act="add">Add item</button></div>${byType('edit', S.items)}
+  <section class="panel"><h2>Backup</h2><p>${last ? `Last backed up: ${day(last).toLowerCase()}.` : 'Not backed up yet.'} Everything is saved only on this phone, so keep a copy in Files or send it to someone you trust.</p><button class="btn" data-act="backup">Back up now</button><button class="btn alt" data-act="load">Load a file</button></section>
+  <section class="panel"><h2>Your taste</h2><p>${swipes()} outfits rated. ${swipes() < GOAL ? `Around ${GOAL} gives it a good start.` : 'Rate more whenever its picks feel off.'}</p><button class="btn alt" data-act="swipes">Rate outfits</button></section>
   ${recent.length ? `<section class="panel"><h2>Worn recently</h2><div class="list">${recent.map(e => `<div><span class="small"><b>${day(e.date)}</b><br>${esc(e.ids.map(id => (item(id) || { name: 'Deleted item' }).name).join(', '))}</span><button class="link" data-act="unwear" data-id="${esc(e.id)}">Remove</button></div>`).join('')}</div></section>` : ''}
   ${S.bans.length ? `<section class="panel"><h2>Never paired</h2><div class="list">${S.bans.map(b => `<div><span class="small">${esc((item(b.a) || {}).name)} and ${esc((item(b.b) || {}).name)}</span><button class="link" data-act="unban" data-id="${esc(b.id)}">Allow</button></div>`).join('')}</div></section>` : ''}</div>`;
 }
@@ -157,10 +162,10 @@ function swipeScreen() {
   const n = swipes();
   if (!ui.swipe) ui.swipe = E.nextSwipe({ items: S.items, events: S.events, bans: S.bans, model: S.model, seed: ++ui.seed });
   const done = n >= GOAL && !ui.more;
-  const top = `<div class="in stack" style="gap:10px"><div class="row between"><h1>${done ? 'That’s a good start' : 'Would you wear it?'}</h1><button class="chip" data-act="swipeDone">Done</button></div>${done ? '' : `<div class="meter" role="progressbar" aria-valuenow="${Math.min(n, GOAL)}" aria-valuemax="${GOAL}" aria-label="Outfits rated"><i style="width:${Math.min(100, n / GOAL * 100)}%"></i></div>`}</div>`;
-  if (done) return `<div class="stack">${top}<div class="in stack"><p>It will keep learning from what you choose to wear.</p><button class="btn wide" data-act="swipeDone">See today’s outfits</button><button class="btn alt wide" data-act="more">Rate some more</button></div></div>`;
+  const top = `<div class="in stack gap-s"><div class="row between"><h1>${done ? 'That’s a good start' : 'Would you wear it?'}</h1><button class="chip" data-act="swipeDone">Done</button></div>${done ? '' : `<div class="meter" role="progressbar" aria-valuenow="${Math.min(n, GOAL)}" aria-valuemax="${GOAL}" aria-label="Outfits rated"><i style="width:${Math.min(100, n / GOAL * 100)}%"></i></div>`}</div>`;
+  if (done) return `<div class="stack">${top}<div class="in"><div class="panel empty">${pal("happy")}<p>It will keep learning from what you choose to wear.</p><button class="btn wide" data-act="swipeDone">See today’s outfits</button><button class="btn alt wide" data-act="more">Rate some more</button></div></div></div>`;
   if (!ui.swipe) return `<div class="stack">${top}<div class="in"><div class="panel"><p>${E.missing(S.items, 'any').length ? 'Add a few more clothes first.' : 'You’ve rated every outfit you can make.'}</p></div></div></div>`;
-  return `<div class="stack swipe">${top}<div class="in"><article class="card" id="swipeCard">${board(ui.swipe)}<div class="info"><p class="names">${names(ui.swipe)}</p></div></article></div><div class="in stack" style="gap:6px"><div class="acts"><button class="btn alt" data-act="nope">Not for me</button><button class="btn" data-act="like">I’d wear it</button></div>${ui.swipeLog.length ? '<button class="link" data-act="unswipe">Undo last</button>' : ''}</div></div>`;
+  return `<div class="stack swipe">${top}<div class="in"><article class="card" id="swipeCard"><span class="stamp yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${HEART}"/></svg></span><span class="stamp no"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></span>${board(ui.swipe)}<div class="info"><p class="names">${names(ui.swipe)}</p></div></article></div><div class="in stack gap-s"><div class="acts"><button class="btn alt" data-act="nope">Not for me</button><button class="btn" data-act="like">I’d wear it</button></div>${ui.swipeLog.length ? '<button class="link" data-act="unswipe">Undo last</button>' : ''}</div></div>`;
 }
 let lastScreen = '';
 function render() {
@@ -169,8 +174,17 @@ function render() {
     (where === 'welcome' ? welcome() : ui.tab === 'today' ? todayScreen() : ui.tab === 'style' ? styleScreen() : ui.tab === 'swipes' ? swipeScreen() : ui.tab === 'liked' ? likedScreen() : wardrobeScreen());
   $('#tabs').hidden = where === 'welcome' || ui.tab === 'swipes';
   document.querySelectorAll('#tabs button').forEach(b => b.dataset.tab === ui.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
-  if (where !== lastScreen) { scrollTo(0, 0); lastScreen = where; }
+  view.classList.toggle('fresh', where !== lastScreen && ui.tab !== 'swipes'); if (where !== lastScreen) { scrollTo(0, 0); lastScreen = where; }
   if (ui.tab === 'swipes') bindSwipe();
+}
+
+// A little burst of hearts from the button she tapped.
+function hearts(el, n) {
+  if (!el || !el.getBoundingClientRect || matchMedia('(prefers-reduced-motion: reduce)').matches || !document.body.animate) return;
+  const r = el.getBoundingClientRect(), box = document.createElement('div'); box.setAttribute('aria-hidden', 'true');
+  box.innerHTML = `<svg class="bit" viewBox="0 0 24 24"><path d="${HEART}"/></svg>`.repeat(n); document.body.append(box);
+  [...box.children].forEach((b, i) => { b.style.left = r.left + r.width / 2 - 13 + 'px'; b.style.top = r.top + r.height / 2 - 13 + 'px'; const a = Math.PI * (1.1 + 0.8 * (i + 0.5) / n), d = 90 + 34 * (i * 7 % 5), x = Math.cos(a) * d, y = Math.sin(a) * d; b.animate([{ transform: 'scale(.2)', opacity: 1 }, { transform: `translate(${x}px,${y}px) scale(1) rotate(${x / 5}deg)`, opacity: 1, offset: 0.55 }, { transform: `translate(${x * 1.15}px,${y + 70}px) scale(.7) rotate(${x / 3}deg)`, opacity: 0 }], { duration: 800, easing: 'cubic-bezier(.2,.7,.4,1)', fill: 'forwards' }); });
+  setTimeout(() => box.remove(), 850);
 }
 
 /* ---------- swiping ---------- */
@@ -184,8 +198,9 @@ async function rate(kind) {
 function bindSwipe() {
   const c = $('#swipeCard'); if (!c) return; let x0 = null, dx = 0;
   c.onpointerdown = e => { if (busy || !e.isPrimary) return; x0 = e.clientX; dx = 0; c.style.transition = 'none'; try { c.setPointerCapture(e.pointerId); } catch (_) {} };
-  c.onpointermove = e => { if (x0 === null) return; dx = e.clientX - x0; c.style.transform = `translateX(${dx}px) rotate(${dx / 30}deg)`; };
-  const back = () => { x0 = null; c.style.transition = 'transform .15s'; c.style.transform = ''; };
+  c.onpointermove = e => { if (x0 === null) return; dx = e.clientX - x0; c.style.transform = `translateX(${dx}px) rotate(${dx / 30}deg)`; stamp(dx / 80); };
+  const stamp = v => { c.querySelector('.yes').style.opacity = Math.max(0, Math.min(1, v)); c.querySelector('.no').style.opacity = Math.max(0, Math.min(1, -v)); };
+  const back = () => { x0 = null; c.style.transition = 'transform .15s'; c.style.transform = ''; stamp(0); };
   c.onpointerup = () => { if (x0 === null) return; x0 = null; Math.abs(dx) > 80 ? rate(dx > 0 ? 'like' : 'dislike') : back(); };
   c.onpointercancel = back;
 }
@@ -214,7 +229,7 @@ function itemSheet() {
   <fieldset><legend>Good for</legend>${toggles(Object.entries(OUTING), k => d.goodFor.includes(k), 'dFor')}</fieldset>
   <label class="field"><span>Reminder (optional)</span><input type="text" id="dNote" maxlength="80" value="${esc(d.note)}" placeholder="Like “Needs an inner”" autocomplete="off"></label>
   <button class="btn wide" data-act="saveItem">Save</button><button class="btn alt wide" data-act="close">Cancel</button>
-  ${d.isNew ? '' : `<div class="row between"><button class="link" data-act="hide">${d.hidden ? 'Use it again' : 'Hide from outfits'}</button><button class="link" style="color:var(--red)" data-act="askDelete">Delete</button></div>`}`);
+  ${d.isNew ? '' : `<div class="row between"><button class="link" data-act="hide">${d.hidden ? 'Use it again' : 'Hide from outfits'}</button><button class="link" style="color:var(--cherry)" data-act="askDelete">Delete</button></div>`}`);
   sheet.scrollTop = y;
 }
 function keepText() { if (ui.draft && $('#dName')) { ui.draft.name = $('#dName').value; ui.draft.note = $('#dNote').value; } }
@@ -225,7 +240,7 @@ function redoPhoto(d) {
 const paint = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));
 async function usePhoto(file) {
   const d = ui.draft || { isNew: true, id: uid(), name: '', type: 'top', colors: [], patterned: false, goodFor: ['casual'], note: '', hidden: false }; keepText();
-  openSheet('<h2>Cutting it out…</h2><p>The first time takes longer, because the app has to fetch a 20 MB cutter. Wi-Fi is best.</p><div class="meter busy"><i></i></div>'); ui.draft = d; await paint();
+  openSheet(`<div class="busy">${pal()}<h2>Cutting it out…</h2><p>The first time takes longer, because the app has to fetch a 20 MB cutter. Wi-Fi is best.</p></div>`); ui.draft = d; await paint();
   try {
     const src = await Photo.read(file); if (ui.draft !== d || !sheet.open) return;
     d.source = src; d.already = Photo.hasHoles(src); d.cut = true; d.light = true; d.mask = null;
@@ -291,7 +306,7 @@ const act = {
   tab(b) { ui.tab = b.dataset.tab; if (b.dataset.tab === 'style') { ui.anchor = null; ui.styleSets = {}; } if (ui.tab === 'today') ui.again = false; lastScreen = ''; render(); },
   outing(b) { ui.outing = b.dataset.v; setMeta('ui', { outing: ui.outing, jacket: ui.jacket }); render(); }, styleOuting(b) { ui.styleOuting = b.dataset.v; render(); },
   jacket() { ui.jacket = !ui.jacket; setMeta('ui', { outing: ui.outing, jacket: ui.jacket }); render(); },
-  async heart(b) { const e = currentSet().list[+b.dataset.n]; if (!e) return; const on = !likesOf(e.ids).length; b.setAttribute('aria-pressed', on); await setLike(e.ids, on); toast(on ? 'Saved to Liked.' : 'Removed from Liked.'); },
+  async heart(b) { const e = currentSet().list[+b.dataset.n]; if (!e) return; const on = !likesOf(e.ids).length; b.setAttribute('aria-pressed', on); if (on) hearts(b, 5); await setLike(e.ids, on); toast(on ? 'Saved to Liked.' : 'Removed from Liked.'); },
   swap(b) { // same clothes, next best tudung
     const n = +b.dataset.n, set = currentSet(), e = set.list[n]; if (!e) return; const anchored = ui.tab === 'style', outing = anchored ? ui.styleOuting : ui.outing;
     const list = E.tudungsFor({ items: S.items, bans: S.bans, model: S.model, ids: e.ids, outing }), old = e.ids.find(id => item(id).type === 'tudung');
@@ -301,11 +316,11 @@ const act = {
     const p = $('.pager'), x = p.scrollLeft, y = scrollY; render(); $('.pager').scrollLeft = x; scrollTo(0, y);
   },
   likedFor(b) { ui.likedFor = b.dataset.v; render(); }, openLiked(b) { likedSheet(b.dataset.ids.split(' ')); },
-  async wearLiked() { const ids = ui.open; closeSheet(); await addEvent({ id: uid(), kind: 'wear', ids, outing: 'any', date: today(), t: Date.now() }); ui.tab = 'today'; ui.again = false; lastScreen = ''; render(); },
+  async wearLiked(b) { const ids = ui.open; hearts(b, 12); closeSheet(); await addEvent({ id: uid(), kind: 'wear', ids, outing: 'any', date: today(), t: Date.now() }); ui.tab = 'today'; ui.again = false; lastScreen = ''; render(); },
   async unlike() { const ids = ui.open; closeSheet(); await setLike(ids, false); render(); toast('Removed from Liked.', 'Undo', async () => { await setLike(ids, true); render(); }); },
   others() { const set = currentSet(); others(set, ui.tab === 'style' ? styleOpts() : todayOpts()); if (ui.tab === 'today') setMeta('today', S.meta.today); render(); const p = $('.pager'); if (p) p.scrollIntoView({ block: 'nearest' }); },
   async wear(b) {
-    const e = currentSet().list[+b.dataset.n]; if (!e) return; const id = uid();
+    const e = currentSet().list[+b.dataset.n]; if (!e) return; const id = uid(); hearts(b, 12);
     await addEvent({ id, kind: 'wear', ids: e.ids, outing: ui.tab === 'style' ? ui.styleOuting : ui.outing, date: today(), t: Date.now() });
     ui.tab = 'today'; ui.again = false; lastScreen = ''; render(); toast('Saved. It won’t come up again for two weeks.');
   },

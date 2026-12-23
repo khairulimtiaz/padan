@@ -33,4 +33,4 @@ Push to `main`. Her wardrobe and history are stored on her phone and are not tou
 
 The repeat limits are `LOOK_DAYS` and `GARMENT_DAYS` at the top of `engine.js`. The starting colour and pattern opinions are in `PRIOR`.
 
-The font is Gabarito, under the SIL Open Font License (`fonts/LICENSE.txt`).
+The fonts are DynaPuff and Nunito, under the SIL Open Font License (`fonts/LICENSE.txt`).
