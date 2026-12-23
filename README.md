@@ -28,6 +28,7 @@ Push to `main`. Her wardrobe and history are stored on her phone and are not tou
 | `store.js` | Saves to IndexedDB on the phone |
 | `photo.js` | Cuts items out of photos, evens out the lighting, guesses the colour |
 | `vendor/` | The cutter: ONNX Runtime Web and the small U-2-Net model, fetched on first use and run on the phone |
+| `extras.js` | Weather (Open-Meteo), shop search (public Shopify Storefront API), and the "Which one?" picture |
 | `app.js`, `style.css` | Screens |
 | `sw.js` | Opens the app offline |
 
@@ -36,3 +37,7 @@ The repeat limits are `LOOK_DAYS` and `GARMENT_DAYS` at the top of `engine.js`. 
 The fonts are DynaPuff and Nunito, under the SIL Open Font License (`fonts/LICENSE.txt`).
 
 When you change a script or the stylesheet, raise `?v=` in `index.html` and `sw.js`, and the `CACHE` number in `sw.js`, so phones never mix old and new files.
+
+## What leaves the phone
+
+Nothing, until she turns on weather (the city's rounded coordinates go to Open-Meteo) or taps "Find one to buy" (a phrase such as "navy hijab" goes to the shops listed in `extras.js`). To add a shop, put it in `extras.js` and in the `connect-src` list in `index.html`. Weather data is by Open-Meteo, CC BY 4.0.

@@ -10,12 +10,13 @@ const COLOUR = { lightblue: 'light blue', butter: 'butter yellow' };
 const GOAL = 30;
 
 const S = { items: [], events: [], bans: [], meta: {}, model: null };
-const ui = { tab: 'today', outing: 'casual', jacket: true, again: false, anchor: null, styleOuting: 'any', styleSets: {}, swipe: null, swipeLog: [], draft: null, pair: null, seed: Date.now() % 1e9, likedFor: 'all', open: null };
+const ui = { tab: 'today', outing: 'casual', jacket: true, again: false, anchor: null, styleOuting: 'any', styleSets: {}, swipe: null, swipeLog: [], draft: null, pair: null, seed: Date.now() % 1e9, likedFor: 'all', open: null, seg: 'liked', month: null, trip: null, buy: false, votes: null };
 const urls = new Map();
 
 /* ---------- data ---------- */
 const item = id => S.items.find(i => i.id === id);
 function picture(i) {
+  if (i.virtual) return shape(i.type, i.colors[0] ? Photo.PALETTE[i.colors[0]] : '#fde8ec');
   const have = urls.get(i.id); if (have && have.src === i.img) return have.url;
   if (have) URL.revokeObjectURL(have.url);
   const [head, body] = i.img.split(','), raw = atob(body), bytes = new Uint8Array(raw.length); for (let k = 0; k < raw.length; k++) bytes[k] = raw.charCodeAt(k);
@@ -73,14 +74,21 @@ function others(set, opts) {
   if (r.looped) { set.shown = set.list.map(e => e.key); toast('That’s every outfit, so we’re starting again.'); }
   set.list = r.outfits.map(o => ({ ids: o.items.map(i => i.id), key: o.key, fresh: o.fresh, repeat: o.repeat })); set.short = set.list.length < 3;
 }
+/* The first forecast of the day settles the day, so her outfits do not reshuffle while she is choosing. */
+const sky = () => S.meta.sky && S.meta.sky.date === today() ? S.meta.sky : null;
+async function checkSky(force) {
+  const p = S.meta.place; if (!p || (sky() && !force)) return;
+  const w = await Weather.today(p); S.meta.sky = { date: today(), ...w }; Store.put('meta', { id: 'sky', value: S.meta.sky }).catch(() => {});
+  if (w.jacket !== null) ui.jacket = w.jacket; if (force) S.meta.today = null;
+}
 const blank = () => ({ list: [], shown: [], missing: [] });
 function todaySet() {
   if (!S.meta.today || S.meta.today.date !== today()) S.meta.today = { date: today(), sets: {} };
-  const k = ui.outing + (ui.jacket ? '+j' : ''), sets = S.meta.today.sets; sets[k] = sets[k] || blank();
+  const w = sky(), k = ui.outing + (ui.jacket ? '+j' : '') + (w ? (w.cold ? 'c' : '') + (w.rain ? 'r' : '') : ''), sets = S.meta.today.sets; sets[k] = sets[k] || blank();
   if (fill(sets[k], todayOpts())) setMeta('today', S.meta.today); return sets[k];
 }
-const todayOpts = () => ({ outing: ui.outing, jacket: ui.jacket });
-const styleOpts = () => ({ outing: ui.styleOuting, jacket: ui.jacket, anchorId: ui.anchor });
+const todayOpts = () => ({ outing: ui.outing, jacket: ui.jacket, weather: sky() });
+const styleOpts = () => ({ outing: ui.styleOuting, jacket: ui.jacket, anchorId: ui.anchor, weather: sky() });
 function styleSet() { const k = ui.styleOuting + (ui.jacket ? '+j' : ''); const set = ui.styleSets[k] = ui.styleSets[k] || blank(); fill(set, styleOpts()); return set; }
 const currentSet = () => ui.tab === 'style' ? styleSet() : todaySet();
 
@@ -90,7 +98,7 @@ const HEART = 'M12 20.5 4.2 12.9a5 5 0 0 1 7.1-7.1l.7.8.7-.8a5 5 0 0 1 7.1 7.1z'
 const pal = (mood = 'smile') => { const eye = (x, y) => mood === 'happy' ? `<path d="M${x - 5} ${y + 2}q5-8 10 0" fill="none" stroke="#4b1424" stroke-width="3.4" stroke-linecap="round"/>` : `<circle class="blink" cx="${x}" cy="${y}" r="3.8" fill="#4b1424"/>`; const face = (x, y) => `${eye(x - 12, y)}${eye(x + 12, y)}<path d="M${x - 5} ${y + 7}q5 ${mood === 'happy' ? 9 : 6} 10 0" fill="${mood === 'happy' ? '#4b1424' : 'none'}" stroke="#4b1424" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="${x - 21}" cy="${y + 8}" rx="5.5" ry="3.6" fill="#ff9fae"/><ellipse cx="${x + 21}" cy="${y + 8}" rx="5.5" ry="3.6" fill="#ff9fae"/>`;
   return `<svg class="pal" viewBox="0 0 200 172" aria-hidden="true"><g class="sway"><path d="M104 14C92 44 66 60 58 88M104 14c6 32 30 48 38 84" fill="none" stroke="#4c7a3d" stroke-width="7" stroke-linecap="round"/><path d="M104 15c18-19 48-16 62 4-18 17-46 16-62-4z" fill="#6d9f58"/><path d="M112 17c14 1 28 2 42 2" fill="none" stroke="#4c7a3d" stroke-width="3" stroke-linecap="round"/><circle cx="54" cy="122" r="40" fill="#d8304c"/><circle cx="145" cy="130" r="37" fill="#c4213c"/><path d="M27 106q6-13 18-16M121 114q5-11 15-14" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".75"/>${face(56, 124)}${face(146, 131)}</g></svg>`; };
 const titled = (html, mood) => `<div class="titled"><div>${html}</div>${pal(mood)}</div>`;
-const img = (i, cls = '') => `<img class="${cls}${i.cut ? '' : ' raw'}" src="${picture(i)}" alt="${esc(i.name)}" draggable="false">`;
+const img = (i, cls = '') => `<img class="${cls}${i.cut || i.virtual ? '' : ' raw'}" src="${picture(i)}" alt="${esc(i.name || 'New piece')}" draggable="false">`;
 function board(its, tag = '') {
   const has = t => its.some(i => i.type === t);
   return `<div class="board ${has('outer') ? '' : 'noouter'} ${has('shoes') ? '' : 'noshoes'}">${its.map(i => img(i, 's-' + i.type)).join('')}${tag}</div>`;
@@ -113,7 +121,7 @@ function results(set, opts) {
     return `<div class="in"><div class="panel empty">${pal()}<h2>No complete outfit yet</h2><p>${esc(why)}</p><button class="btn" data-act="tab" data-tab="wardrobe">Open wardrobe</button></div></div>`;
   }
   const anyShoes = S.items.some(i => i.type === 'shoes' && !i.hidden);
-  return pager(set) + `<div class="in stack"><button class="btn alt wide" data-act="others">Show me others</button>${set.noShoes ? `<p class="small soft">${anyShoes ? 'None of your shoes are marked for this kind of outing.' : 'Add your shoes in Wardrobe and outfits will include them.'}</p>` : ''}${set.noJacket ? '<p class="small soft">None of your jackets are marked for this kind of outing.</p>' : ''}</div>`;
+  return pager(set) + `<div class="in stack"><div class="acts"><button class="btn alt" data-act="others">Show me others</button>${set.list.length > 1 ? '<button class="btn alt" data-act="voteNow">Which one?</button>' : ''}</div>${set.noShoes ? `<p class="small soft">${anyShoes ? 'None of your shoes are marked for this kind of outing.' : 'Add your shoes in Wardrobe and outfits will include them.'}</p>` : ''}${set.noJacket ? '<p class="small soft">None of your jackets are marked for this kind of outing.</p>' : ''}</div>`;
 }
 
 /* ---------- screens ---------- */
@@ -123,12 +131,13 @@ function welcome() {
   return `<div class="in stack hello">${pal("happy")}<h1>Your clothes, already matched</h1><p>Padan picks complete outfits from what you own and learns from what you choose. Your photos stay on this phone.</p><button class="btn wide" data-act="load">Load my wardrobe file</button><button class="btn alt wide" data-act="add">Add clothes one by one</button></div>`;
 }
 function todayScreen() {
-  const head = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  const w = sky(), day = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  const head = `${day} <button class="link sky" data-act="weather">${w ? `${w.feel}°, ${w.word}` : S.meta.place ? esc(S.meta.place.name) : 'Add weather'}</button>`;
   const worn = S.events.filter(e => e.kind === 'wear' && e.date === today()).sort((a, b) => a.t - b.t).pop();
   const its = worn && worn.ids.map(item);
-  if (worn && its.every(Boolean) && !ui.again) return `<div class="stack"><div class="in">${titled(`<p class="soft">${head}</p><h1>You’re wearing this</h1>`, "happy")}</div><div class="in"><article class="card">${board(its)}<div class="info"><p class="names">${names(its)}</p>${notes(its)}<div class="acts"><button class="btn alt" data-act="unwear" data-id="${esc(worn.id)}">Undo</button><button class="btn" data-act="again">Pick another</button></div></div></article></div></div>`;
+  if (worn && its.every(Boolean) && !ui.again) return `<div class="stack"><div class="in">${titled(`<p class="soft when">${head}</p><h1>You’re wearing this</h1>`, "happy")}</div><div class="in"><article class="card">${board(its)}<div class="info"><p class="names">${names(its)}</p>${notes(its)}<div class="acts"><button class="btn alt" data-act="unwear" data-id="${esc(worn.id)}">Undo</button><button class="btn" data-act="again">Pick another</button></div></div></article></div></div>`;
   const set = todaySet(), n = swipes();
-  return `<div class="stack"><div class="in">${titled(`<p class="soft">${head}</p><h1>Where to today?</h1>`)}</div><div class="in">${chips(Object.entries(OUTING), ui.outing, 'outing').replace('</div>', jacketChip() + '</div>')}</div>${results(set, todayOpts())}${n < GOAL && !set.missing.length ? `<div class="in"><button class="banner" data-act="swipes">${pal()}<span><b>Teach it your taste</b><br><span class="small">${n ? `${n} of ${GOAL} outfits rated` : `Rate ${GOAL} outfits, about 3 minutes`}</span></span><b class="go">${n ? "Go on" : "Start"}</b></button></div>` : ''}</div>`;
+  return `<div class="stack"><div class="in">${titled(`<p class="soft when">${head}</p><h1>Where to today?</h1>`)}</div><div class="in">${chips(Object.entries(OUTING), ui.outing, 'outing').replace('</div>', jacketChip() + '</div>')}</div>${results(set, todayOpts())}${n < GOAL && !set.missing.length ? `<div class="in"><button class="banner" data-act="swipes">${pal()}<span><b>Teach it your taste</b><br><span class="small">${n ? `${n} of ${GOAL} outfits rated` : `Rate ${GOAL} outfits, about 3 minutes`}</span></span><b class="go">${n ? "Go on" : "Start"}</b></button></div>` : ''}</div>`;
 }
 const thumb = (i, act, pressed) => `<button class="thumb ${i.hidden ? 'off' : ''}" data-act="${act}" data-id="${esc(i.id)}"${pressed === undefined ? '' : ` aria-pressed="${pressed}"`}><span class="pic">${img(i)}</span><span>${esc(i.name)}${i.hidden ? ' (hidden)' : ''}</span></button>`;
 const byType = (act, list) => ['tudung', 'top', 'dress', 'bottom', 'outer', 'shoes'].map(t => { const l = list.filter(i => i.type === t); return l.length ? `<section class="stack gap-s sect"><h2>${TYPE_MANY[t]}</h2><div class="grid">${l.map(i => thumb(i, act)).join('')}</div></section>` : ''; }).join('');
@@ -138,25 +147,103 @@ function styleScreen() {
   const set = styleSet(), options = [['any', 'Anywhere'], ...E.OUTINGS.filter(o => a.goodFor.includes(o)).map(o => [o, OUTING[o]])];
   return `<div class="stack"><div class="in"><button class="link back" data-act="unanchor">All items</button><h1>${esc(a.name)}</h1></div><div class="in">${chips(options, ui.styleOuting, 'styleOuting').replace('</div>', (a.type === 'outer' ? '' : jacketChip()) + '</div>')}</div>${results(set, styleOpts())}</div>`;
 }
-function likedScreen() {
-  const all = library(), f = ui.likedFor, list = f === 'all' ? all : all.filter(ids => ids.every(id => item(id).goodFor.includes(f)));
-  const body = !all.length ? `<div class="panel empty">${pal()}<h2>Nothing here yet</h2><p>Outfits you say you’d wear are kept here. Tap the heart on a suggestion, or rate some outfits.</p><button class="btn" data-act="swipes">Rate outfits</button></div>` :
-    !list.length ? '<div class="panel"><p>None of your liked outfits are marked for this kind of outing.</p></div>' :
-    `<div class="minis">${list.map(ids => { const its = ids.map(item); return `<button class="mini" data-act="openLiked" data-ids="${esc(ids.join(' '))}" aria-label="${names(its)}">${board(its)}</button>`; }).join('')}</div>`;
-  return `<div class="in stack gap-m"><div><h1>Outfits you’d wear</h1>${all.length ? `<p class="soft">${all.length} saved</p>` : ''}</div>${all.length ? chips([['all', 'All'], ...Object.entries(OUTING)], f, 'likedFor') : ''}${body}</div>`;
+const EMPTY = (title, text, btn = '') => `<div class="panel empty">${pal()}<h2>${title}</h2><p>${text}</p>${btn}</div>`;
+function outfitsScreen() {
+  if (ui.trip) return tripScreen();
+  const seg = [['liked', 'Liked'], ['diary', 'Diary'], ['trips', 'Trips']];
+  return `<div class="in stack gap-m"><h1>Outfits</h1><div class="seg" role="group" aria-label="Show">${seg.map(([k, l]) => `<button data-act="seg" data-v="${k}" aria-pressed="${ui.seg === k}">${l}</button>`).join('')}</div>${ui.seg === 'liked' ? likedPart() : ui.seg === 'diary' ? diaryPart() : tripsPart()}</div>`;
+}
+const mini = (ids, act, extra = '') => { const its = ids.map(item); return `<button class="mini" data-act="${act}" data-ids="${esc(ids.join(' '))}" aria-label="${names(its)}" ${extra}>${board(its)}</button>`; };
+function likedPart() {
+  const all = library(), f = ui.likedFor, list = f === 'all' ? all : all.filter(ids => ids.every(id => item(id).goodFor.includes(f))), v = ui.votes;
+  if (!all.length) return EMPTY('Nothing here yet', 'Outfits you say you’d wear are kept here. Tap the heart on a suggestion, or rate some outfits.', '<button class="btn" data-act="swipes">Rate outfits</button>');
+  const picked = ids => v && v.some(x => sameIds(x, ids));
+  return `${chips([['all', 'All'], ...Object.entries(OUTING)], f, 'likedFor')}<div class="row between"><p class="soft">${v ? `Pick 2 or 3 to compare` : `${all.length} saved`}</p>${v ? '<button class="link" data-act="voteStop">Cancel</button>' : all.length > 1 ? '<button class="link" data-act="voteStart">Ask “Which one?”</button>' : ''}</div>
+  ${list.length ? `<div class="minis">${list.map(ids => mini(ids, v ? 'votePick' : 'openLiked', v ? `aria-pressed="${picked(ids)}"` : '')).join('')}</div>` : '<div class="panel"><p>None of your liked outfits are marked for this kind of outing.</p></div>'}
+  ${v ? `<div class="dock"><button class="btn wide" data-act="voteMake" ${v.length > 1 ? '' : 'disabled'}>${v.length > 1 ? `Compare these ${v.length}` : 'Pick at least 2'}</button></div>` : ''}`;
+}
+/* ---------- diary ---------- */
+const wears = () => S.events.filter(e => e.kind === 'wear');
+function diaryPart() {
+  const all = wears(); if (!all.length) return EMPTY('Your diary starts today', 'Tap “Wear this” on an outfit and it’s written down here.');
+  const now = today(), m = ui.month || now.slice(0, 7), [Y, M] = m.split('-').map(Number), first = (new Date(Y, M - 1, 1).getDay() + 6) % 7, days = new Date(Y, M, 0).getDate(), oldest = all.map(e => e.date).sort()[0].slice(0, 7), by = {};
+  for (const e of all) (by[e.date] = by[e.date] || []).push(e);
+  let cells = '<i></i>'.repeat(first);
+  for (let d = 1; d <= days; d++) {
+    const k = `${m}-${String(d).padStart(2, '0')}`, l = (by[k] || []).sort((a, b) => a.t - b.t), e = l[l.length - 1];
+    if (!e) { cells += `<span class="day${k === now ? ' now' : ''}">${d}</span>`; continue; }
+    const main = e.ids.map(item).find(i => i && (i.type === 'top' || i.type === 'dress')) || e.ids.map(item).find(Boolean), src = e.thumb || (main ? picture(main) : '');
+    cells += `<button class="day on${e.thumb ? ' me' : ''}${k === now ? ' now' : ''}" data-act="openDay" data-v="${k}" aria-label="${new Date(Y, M - 1, d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}">${src ? `<img src="${src}" alt="">` : ''}<b>${d}</b></button>`;
+  }
+  const count = {}, tint = {}; for (const e of all) for (const id of e.ids) { const i = item(id); if (!i) continue; count[id] = (count[id] || 0) + 1; if (i.type !== 'shoes') tint[i.colors[0]] = (tint[i.colors[0]] || 0) + 1; }
+  const top = Object.keys(count).sort((a, b) => count[b] - count[a]).slice(0, 3), hues = Object.keys(tint).sort((a, b) => tint[b] - tint[a]).slice(0, 5);
+  return `<div class="panel cal"><div class="row between"><button class="turn" data-act="month" data-v="-1" aria-label="Earlier month" ${m <= oldest ? 'disabled' : ''}>‹</button><h2>${new Date(Y, M - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</h2><button class="turn" data-act="month" data-v="1" aria-label="Later month" ${m >= now.slice(0, 7) ? 'disabled' : ''}>›</button></div><div class="week" aria-hidden="true">${'MTWTFSS'.split('').map(x => `<span>${x}</span>`).join('')}</div><div class="days">${cells}</div></div>
+  ${all.length >= 5 ? `<div class="panel"><h2>Most worn</h2><div class="grid">${top.map(id => `<div class="most"><span class="pic">${img(item(id))}</span><b>${count[id]} times</b></div>`).join('')}</div><div class="hues"><span>Your colours</span>${hues.map(c => `<i style="background:${Photo.PALETTE[c] || '#999'}" title="${COLOUR[c] || c}"></i>`).join('')}</div></div>` : ''}`;
+}
+async function daySheet(date) {
+  const l = wears().filter(e => e.date === date).sort((a, b) => a.t - b.t); if (!l.length) return closeSheet(); ui.day = date;
+  const pics = await Promise.all(l.map(e => e.thumb ? Store.photo(e.id).catch(() => null) : null));
+  openSheet(`<h2>${new Date(date + 'T12:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</h2>${l.map((e, n) => { const its = e.ids.map(item).filter(Boolean); return `<div class="stack">${pics[n] ? `<img class="selfie" src="${pics[n]}" alt="Your photo from that day">` : ''}${its.length ? `<div class="card">${board(its)}</div>` : ''}<p class="names">${names(its)}</p><div class="row between"><button class="link" data-act="selfie" data-id="${esc(e.id)}">${e.thumb ? 'Change photo' : 'Add a mirror photo'}</button>${e.thumb ? `<button class="link" data-act="noSelfie" data-id="${esc(e.id)}">Remove photo</button>` : ''}<button class="link" data-act="unwearDay" data-id="${esc(e.id)}">Not worn</button></div></div>`; }).join('')}<button class="btn alt wide" data-act="close">Close</button>`);
+}
+/* ---------- trips ---------- */
+const trips = () => S.meta.trips || [];
+function saveTrips(t) { return setMeta('trips', t); }
+function tripsPart() {
+  const t = trips(); if (!t.length) return EMPTY('Going somewhere?', 'Say how many outfits you need, and Padan packs the fewest pieces that cover them.', '<button class="btn" data-act="newTrip">Plan a trip</button>');
+  return `${t.map(x => { const p = pieces(x), done = p.filter(i => x.packed.includes(i.id)).length; return `<button class="panel tripline" data-act="openTrip" data-id="${esc(x.id)}"><span><b>${esc(x.name)}</b><br><span class="soft small">${x.outfits.length} outfits, ${p.length} pieces</span></span><span class="soft">${done === p.length && p.length ? 'Packed' : `${done} of ${p.length} packed`}</span></button>`; }).join('')}<button class="btn wide" data-act="newTrip">Plan a trip</button>`;
+}
+const pieces = t => E.order([...new Set(t.outfits.flatMap(o => o.ids))].map(item).filter(Boolean));
+function tripScreen() {
+  const t = trips().find(x => x.id === ui.trip); if (!t) { ui.trip = null; return outfitsScreen(); }
+  const p = pieces(t);
+  return `<div class="in stack gap-m"><div><button class="link back" data-act="tripsBack">All trips</button><h1>${esc(t.name)}</h1></div><section class="stack gap-s"><h2>Pack these ${p.length}</h2><p class="soft small">Tap a piece once it’s in the bag.</p><div class="grid pack">${p.map(i => { const on = t.packed.includes(i.id); return `<button class="thumb" data-act="packed" data-id="${esc(i.id)}" aria-pressed="${on}"><span class="pic">${img(i)}</span><span>${esc(i.name)}</span></button>`; }).join('')}</div></section>
+  <section class="stack gap-s"><h2>Your ${t.outfits.length} outfits</h2><div class="minis">${t.outfits.filter(o => o.ids.every(item)).map(o => `<div>${mini(o.ids, 'openLiked')}<p class="cap">${OUTING[o.outing]}</p></div>`).join('')}</div></section><div class="acts"><button class="btn alt" data-act="retrip">Try another mix</button><button class="btn alt" data-act="dropTrip">Delete trip</button></div></div>`;
+}
+function tripSheet() {
+  const d = ui.tripDraft, any = Object.values(d.need).some(Boolean);
+  openSheet(`<h2>Plan a trip</h2><label class="field"><span>Where to?</span><input type="text" id="tripName" maxlength="40" value="${esc(d.name)}" placeholder="Like “Weekend in Paris”" autocomplete="off"></label><fieldset><legend>Outfits you need</legend><div class="steps">${Object.entries(OUTING).map(([k, l]) => `<div><span>${l}</span><button data-act="less" data-v="${k}" aria-label="Fewer ${l}" ${d.need[k] ? '' : 'disabled'}>−</button><b>${d.need[k]}</b><button data-act="moreOf" data-v="${k}" aria-label="More ${l}" ${d.need[k] < 10 ? '' : 'disabled'}>+</button></div>`).join('')}</div></fieldset><button class="chip" data-act="tripJacket" aria-pressed="${d.jacket}">Bring a jacket</button><button class="btn wide" data-act="makeTrip" ${any ? '' : 'disabled'}>Pack for me</button><button class="btn alt wide" data-act="close">Cancel</button>`); ui.tripDraft = d;
+}
+function plan(need, jacket, seed) { return E.packTrip({ items: S.items, bans: S.bans, model: S.model, need, jacket, seed }); }
+/* ---------- what to add next ---------- */
+function buyList() { const l = E.toBuy({ items: S.items, events: S.events, model: S.model }).slice(0, 3); if (!S.items.some(i => i.type === 'shoes' && !i.hidden)) l.unshift({ item: { id: 'new-shoes', type: 'shoes', colors: [], virtual: true }, looks: [], count: 0 }); return l.slice(0, 3); }
+const title = x => x.item.type === 'shoes' ? 'Your shoes' : `Plain ${COLOUR[x.item.colors[0]] || x.item.colors[0]} ${{ tudung: 'tudung', top: 'top', bottom: 'trousers or skirt', dress: 'long dress' }[x.item.type]}`;
+function buyScreen() {
+  const l = ui.buyList = buyList();
+  return `<div class="in stack gap-l"><div><button class="link back" data-act="buyBack">Wardrobe</button><h1>What to add next</h1><p class="soft">Pieces that would open up the most outfits in your taste.</p></div>${l.map((x, n) => `<section class="panel"><div class="gap-row"><span class="pic">${img(x.item)}</span><div><h2>${title(x)}</h2><p class="small">${x.item.type === 'shoes' ? 'Every outfit is missing them. If you already have some, just add a photo.' : `${x.count} new outfits you’d probably like.`}</p></div></div>${x.looks.length ? `<div class="minis">${x.looks.slice(0, 2).map(its => `<div class="mini still">${board(its)}</div>`).join('')}</div>` : ''}${ui.found && ui.found[x.item.id] ? shopRow(ui.found[x.item.id], x) : `<button class="btn" data-act="shop" data-n="${n}">${x.item.type === "shoes" ? "Find some to buy" : "Find one to buy"}</button>`}</section>`).join('') || '<div class="panel empty">' + pal('happy') + '<p>Add a few more clothes and Padan can work out what’s missing.</p></div>'}<p class="small soft">Searching asks the shops for a colour and a type of clothing. They never see your wardrobe. Check the length, fit and fabric on the shop’s page.</p></div>`;
+}
+function shopRow(f, x) {
+  const link = `<a class="link" href="${esc(Shops.more(x.item.type, x.item.colors[0]))}" target="_blank" rel="noopener noreferrer">See more on Google Shopping</a>`;
+  if (f === 'wait') return '<div class="row looking"><span class="tiny">' + pal() + '</span><p>Looking in the shops…</p></div>';
+  if (f === 'none') return `<p>The shops didn’t answer. Check your internet and try again.</p><button class="btn" data-act="shop" data-n="${ui.buyList.indexOf(x)}">Try again</button>${link}`;
+  if (!f.length) return `<p>Nothing in stock matches in the shops Padan checks.</p>${link}`;
+  return `<div class="shop" tabindex="0" aria-label="In the shops, swipe sideways">${f.map(p => `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer"><img src="${esc(p.img)}" alt="" loading="lazy" referrerpolicy="no-referrer"><b>${esc(p.price)}</b><span>${esc(p.title)}</span><i>${esc(p.shop)}</i></a>`).join('')}</div>${link}`;
+}
+/* ---------- which one? ---------- */
+async function voteSheet(list) {
+  openSheet(`<div class="busy">${pal('happy')}<h2>Making your picture…</h2></div>`); await paint();
+  try {
+    const blob = await Vote.draw(list.map(ids => ids.map(item)), picture); if (!sheet.open) return; if (ui.voteUrl) URL.revokeObjectURL(ui.voteUrl);
+    ui.voteFile = new File([blob], 'which-one.jpg', { type: 'image/jpeg' }); ui.voteUrl = URL.createObjectURL(blob);
+    openSheet(`<h2>Ask someone to pick</h2><img class="votepic" src="${ui.voteUrl}" alt="Which one? Outfits ${list.length === 3 ? 'A, B and C' : 'A and B'}"><button class="btn wide" data-act="sendVote">Send it</button><button class="btn alt wide" data-act="close">Close</button>`);
+  } catch (e) { console.error(e); closeSheet(); toast('The picture couldn’t be made. Please try again.'); }
+}
+function weatherSheet(found) {
+  const p = S.meta.place, w = sky();
+  openSheet(`<h2>Weather</h2>${w ? `<p>In ${esc(p.name)} it will feel like about ${w.feel}° for the rest of today${w.rain ? `, with ${w.word}` : ''}. ${w.cold && w.rain ? 'Warm jackets come first, and pieces that shouldn’t get wet stay home.' : w.cold ? 'Warm jackets come first.' : w.rain ? 'Pieces that shouldn’t get wet stay home.' : w.jacket === false ? 'No jacket needed.' : ''}</p>` : '<p>Padan can suggest warm jackets when it’s cold and skip long skirts when it’s raining.</p>'}<label class="field"><span>${p ? 'Change city' : 'Your city'}</span><input type="text" id="city" maxlength="60" value="${esc(ui.cityText || '')}" placeholder="Like “London”" autocomplete="off" enterkeyhint="search"></label>${found ? found.length ? `<div class="list">${found.map((c, n) => `<div><span><b>${esc(c.name)}</b><br><span class="small soft">${esc(c.area)}</span></span><button class="link" data-act="setCity" data-n="${n}">Choose</button></div>`).join('')}</div>` : '<p>No city by that name. Check the spelling.</p>' : ''}<button class="btn wide" data-act="findCity">Search</button>${p ? '<button class="btn alt wide" data-act="noWeather">Turn weather off</button>' : ''}<button class="link" data-act="close">Close</button><p class="small soft">Only the city is sent, never your exact location. Forecast by <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>.</p>`);
+  ui.cities = found;
 }
 function likedSheet(ids) {
   const its = ids.map(item), key = E.lookKey(its), last = S.events.filter(e => e.kind === 'wear' && E.lookKey(e.ids.map(item).filter(Boolean)) === key).map(e => e.date).sort().pop(), n = last ? E.daysBetween(last, today()) : -1;
   ui.open = ids; openSheet(`<div class="card">${board(its)}</div><p class="names">${names(its)}</p>${last ? `<p class="small soft">Last worn ${n === 0 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`}.</p>` : ''}${notes(its)}<button class="btn wide" data-act="wearLiked">Wear this today</button><div class="row between"><button class="link" data-act="unlike">Remove from liked</button><button class="link" data-act="close">Close</button></div>`);
 }
 function wardrobeScreen() {
-  const recent = S.events.filter(e => e.kind === 'wear').sort((a, b) => b.t - a.t).slice(0, 10), last = S.meta.backup;
-  const day = d => { const n = E.daysBetween(d, today()); return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : new Date(d + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
-  return `<div class="in stack gap-l"><div class="row between"><h1>Wardrobe</h1><button class="btn" data-act="add">Add item</button></div>${byType('edit', S.items)}
-  <section class="panel"><h2>Backup</h2><p>${last ? `Last backed up: ${day(last).toLowerCase()}.` : 'Not backed up yet.'} Everything is saved only on this phone, so keep a copy in Files or send it to someone you trust.</p><button class="btn" data-act="backup">Back up now</button><button class="btn alt" data-act="load">Load a file</button></section>
-  <section class="panel"><h2>Your taste</h2><p>${swipes()} outfits rated. ${swipes() < GOAL ? `Around ${GOAL} gives it a good start.` : 'Rate more whenever its picks feel off.'}</p><button class="btn alt" data-act="swipes">Rate outfits</button></section>
-  ${recent.length ? `<section class="panel"><h2>Worn recently</h2><div class="list">${recent.map(e => `<div><span class="small"><b>${day(e.date)}</b><br>${esc(e.ids.map(id => (item(id) || { name: 'Deleted item' }).name).join(', '))}</span><button class="link" data-act="unwear" data-id="${esc(e.id)}">Remove</button></div>`).join('')}</div></section>` : ''}
-  ${S.bans.length ? `<section class="panel"><h2>Never paired</h2><div class="list">${S.bans.map(b => `<div><span class="small">${esc((item(b.a) || {}).name)} and ${esc((item(b.b) || {}).name)}</span><button class="link" data-act="unban" data-id="${esc(b.id)}">Allow</button></div>`).join('')}</div></section>` : ''}</div>`;
+  if (ui.buy) return buyScreen();
+  const last = S.meta.backup, day = d => { const n = E.daysBetween(d, today()); return n === 0 ? 'today' : n === 1 ? 'yesterday' : new Date(d + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
+  return `<div class="in stack gap-l"><div class="row between"><h1>Wardrobe</h1><button class="btn" data-act="add">Add item</button></div>
+  <button class="banner two" data-act="buy"><span><b>What to add next</b><br><span class="small">The pieces that would unlock the most outfits</span></span><b class="go">See</b></button>
+  ${byType('edit', S.items)}
+  <section class="panel"><h2>Backup</h2><p>${last ? `Last backed up ${day(last)}.` : 'Not backed up yet.'} Everything is saved only on this phone, so keep a copy in Files or send it to someone you trust.</p><button class="btn" data-act="backup">Back up now</button><button class="btn alt" data-act="load">Load a file</button></section>
+  <section class="panel"><h2>Your taste</h2><p>${swipes()} outfits rated. ${swipes() < GOAL ? `Around ${GOAL} gives it a good start.` : 'Rate more whenever its picks feel off.'}</p><button class="btn alt" data-act="swipes">Rate outfits</button>${S.bans.length ? `<h2>Never paired</h2><div class="list">${S.bans.map(b => `<div><span class="small">${esc((item(b.a) || {}).name)} and ${esc((item(b.b) || {}).name)}</span><button class="link" data-act="unban" data-id="${esc(b.id)}">Allow</button></div>`).join('')}</div>` : ''}</section></div>`;
 }
 function swipeScreen() {
   const n = swipes();
@@ -169,9 +256,9 @@ function swipeScreen() {
 }
 let lastScreen = '';
 function render() {
-  const where = !S.items.length ? 'welcome' : ui.tab + (ui.tab === 'style' && ui.anchor ? ':' + ui.anchor : '');
+  const where = !S.items.length ? 'welcome' : ui.tab + (ui.tab === 'style' && ui.anchor ? ':' + ui.anchor : ui.tab === 'outfits' ? ui.seg + (ui.trip || '') : ui.tab === 'wardrobe' && ui.buy ? ':buy' : '');
   view.innerHTML = (Store.temporary && !window.PADAN_SEED ? '<div class="in" style="padding-bottom:12px"><p class="note">This browser isn’t letting Padan save, so anything you add will be lost when you close it. Turn off private browsing, or open it from your home screen.</p></div>' : '') +
-    (where === 'welcome' ? welcome() : ui.tab === 'today' ? todayScreen() : ui.tab === 'style' ? styleScreen() : ui.tab === 'swipes' ? swipeScreen() : ui.tab === 'liked' ? likedScreen() : wardrobeScreen());
+    (where === 'welcome' ? welcome() : ui.tab === 'today' ? todayScreen() : ui.tab === 'style' ? styleScreen() : ui.tab === 'swipes' ? swipeScreen() : ui.tab === 'outfits' ? outfitsScreen() : wardrobeScreen());
   $('#tabs').hidden = where === 'welcome' || ui.tab === 'swipes';
   document.querySelectorAll('#tabs button').forEach(b => b.dataset.tab === ui.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   view.classList.toggle('fresh', where !== lastScreen && ui.tab !== 'swipes'); if (where !== lastScreen) { scrollTo(0, 0); lastScreen = where; }
@@ -227,6 +314,7 @@ function itemSheet() {
   <fieldset><legend>Colours, main one first (up to 4)</legend><div class="sw">${Object.entries(Photo.PALETTE).map(([k, c]) => { const n = d.colors.indexOf(k); return `<button data-act="dColour" data-v="${k}" aria-pressed="${n >= 0}"><i style="background:${c}">${n >= 0 ? n + 1 : ''}</i>${COLOUR[k] || k}</button>`; }).join('')}</div></fieldset>
   <fieldset><legend>Pattern</legend>${toggles([['0', 'Plain'], ['1', 'Patterned']], k => d.patterned === (k === '1'), 'dPattern')}</fieldset>
   <fieldset><legend>Good for</legend>${toggles(Object.entries(OUTING), k => d.goodFor.includes(k), 'dFor')}</fieldset>
+  <fieldset><legend>Weather</legend><div class="chips">${d.type === 'outer' ? `<button class="chip" data-act="dWarm" aria-pressed="${E.isWarm(d)}">Warm</button>` : ''}<button class="chip" data-act="dDry" aria-pressed="${E.keepDry(d)}">Keep out of the rain</button></div></fieldset>
   <label class="field"><span>Reminder (optional)</span><input type="text" id="dNote" maxlength="80" value="${esc(d.note)}" placeholder="Like “Needs an inner”" autocomplete="off"></label>
   <button class="btn wide" data-act="saveItem">Save</button><button class="btn alt wide" data-act="close">Cancel</button>
   ${d.isNew ? '' : `<div class="row between"><button class="link" data-act="hide">${d.hidden ? 'Use it again' : 'Hide from outfits'}</button><button class="link" style="color:var(--cherry)" data-act="askDelete">Delete</button></div>`}`);
@@ -249,6 +337,11 @@ async function usePhoto(file) {
     if (d.mask && !d.mask.smart) toast('The better cutter couldn’t load, so this is a rough cut. Try again with internet.');
   } catch (err) { console.error(err); closeSheet(); toast('That picture could not be opened. Try a different one.'); }
 }
+$('#pickSelfie').addEventListener('change', async e => {
+  const f = e.target.files[0], ev = S.events.find(x => x.id === ui.selfieFor); e.target.value = ''; if (!f || !ev) return;
+  try { const c = await Photo.read(f), k = Math.max(96 / c.width, 128 / c.height), t = document.createElement('canvas'); t.width = 96; t.height = 128; t.getContext('2d').drawImage(c, (96 - c.width * k) / 2, (128 - c.height * k) / 2, c.width * k, c.height * k); ev.thumb = t.toDataURL('image/jpeg', 0.8); await save(() => Store.setPhoto(ev, c.toDataURL('image/jpeg', 0.82))); render(); daySheet(ev.date); }
+  catch (err) { console.error(err); toast('That picture could not be opened. Try a different one.'); }
+});
 $('#pickPhoto').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) usePhoto(f); });
 function addSheet() {
   const paste = !!(navigator.clipboard && navigator.clipboard.read), d = ui.draft;
@@ -280,14 +373,15 @@ $('#pickFile').addEventListener('change', async e => {
   confirmSheet(`Load ${incoming.items.length} items?`, 'Add them to your wardrobe, or replace everything on this phone with what’s in the file. Items you already have are updated from the file.', [['Add to my wardrobe', 'mergeFile'], ['Replace everything', 'replaceFile', 'red']]);
 });
 async function finishLoad(replace) {
-  const d = incoming; if (!d) return; incoming = null; d.items.forEach(i => { delete i.was; });
+  const d = incoming; if (!d) return; incoming = null; d.items.forEach(i => { delete i.was; }); if (!replace) d.trips = [...d.trips, ...trips().filter(t => !d.trips.some(x => x.id === t.id))];
   if (!await save(() => Store.write(d, replace))) return;
-  if (replace) { Object.assign(S, { items: [], events: [], bans: [], meta: {} }); }
+  if (replace) { Object.assign(S, { items: [], events: [], bans: [], meta: {} }); } if (d.trips.length) S.meta.trips = d.trips;
   for (const n of ['items', 'events', 'bans']) { const m = new Map(S[n].map(r => [r.id, r])); d[n].forEach(r => m.set(r.id, r)); S[n] = [...m.values()]; }
   S.items.sort((a, b) => a.added - b.added); ui.anchor = null; ui.styleSets = {}; ui.swipe = null; retrain(); closeSheet(); ui.tab = 'today'; render(); toast(`${d.items.length} items loaded.`);
 }
 async function backup() {
-  const text = JSON.stringify({ app: 'padan', version: 1, saved: new Date().toISOString(), items: S.items, events: S.events, bans: S.bans }), name = `padan-backup-${today()}.json`;
+  const photos = await Store.photos().catch(() => []);
+  const text = JSON.stringify({ app: 'padan', version: 1, saved: new Date().toISOString(), items: S.items, events: S.events, bans: S.bans, trips: trips(), photos }), name = `padan-backup-${today()}.json`;
   const file = new File([text], name, { type: 'application/json' });
   try {
     if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file] });
@@ -303,7 +397,34 @@ const act = {
     try { for (const c of await navigator.clipboard.read()) { const t = ['image/png', ...c.types].find(k => c.types.includes(k) && k.startsWith('image/')); if (t) return usePhoto(await c.getType(t)); } toast('There’s no picture to paste. Copy one in Photos first.'); }
     catch (e) { toast('Nothing was pasted. Copy the item in Photos, then try again.'); }
   }, backup, close: closeSheet,
-  tab(b) { ui.tab = b.dataset.tab; if (b.dataset.tab === 'style') { ui.anchor = null; ui.styleSets = {}; } if (ui.tab === 'today') ui.again = false; lastScreen = ''; render(); },
+  weather() { ui.cityText = ''; weatherSheet(); },
+  async findCity() { ui.cityText = $('#city').value.trim(); if (!ui.cityText) return toast('Type a city first.'); try { const f = await Weather.find(ui.cityText); if (sheet.open && $('#city')) weatherSheet(f); } catch (e) { toast('The forecast didn’t answer. Check your internet.'); } },
+  async setCity(b) { const c = ui.cities[+b.dataset.n]; await setMeta('place', { name: c.name, lat: c.lat, lon: c.lon }); S.meta.sky = null; closeSheet(); try { await checkSky(true); } catch (e) { toast('Saved. The forecast didn’t answer, so it will try again later.'); } render(); },
+  async noWeather() { S.meta.sky = null; S.meta.place = null; S.meta.today = null; closeSheet(); await save(async () => { await Store.del('meta', 'place'); await Store.del('meta', 'sky'); }); render(); },
+  seg(b) { ui.seg = b.dataset.v; ui.votes = null; render(); },
+  month(b) { const [y, m] = (ui.month || today().slice(0, 7)).split('-').map(Number), d = new Date(y, m - 1 + +b.dataset.v, 1); ui.month = E.dateString(d).slice(0, 7); render(); },
+  openDay(b) { daySheet(b.dataset.v); }, selfie(b) { ui.selfieFor = b.dataset.id; $('#pickSelfie').click(); },
+  async noSelfie(b) { const e = S.events.find(x => x.id === b.dataset.id); delete e.thumb; await save(() => Store.setPhoto(e, null)); render(); daySheet(e.date); },
+  async unwearDay(b) { const e = S.events.find(x => x.id === b.dataset.id); closeSheet(); await dropEvent(e.id); render(); toast('Removed from your diary.', 'Undo', async () => { await addEvent(e); render(); }); },
+  voteNow() { voteSheet(currentSet().list.map(e => e.ids)); }, voteStart() { ui.votes = []; render(); }, voteStop() { ui.votes = null; render(); },
+  votePick(b) { const ids = b.dataset.ids.split(' '), v = ui.votes, y = scrollY; ui.votes = v.some(x => sameIds(x, ids)) ? v.filter(x => !sameIds(x, ids)) : v.length === 3 ? v : [...v, ids]; if (v.length === 3 && ui.votes === v) toast('Three at most.'); render(); scrollTo(0, y); },
+  voteMake() { const v = ui.votes; ui.votes = null; render(); voteSheet(v); },
+  async sendVote() { const f = ui.voteFile; try { if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }); closeSheet(); } else { const a = document.createElement('a'); a.href = ui.voteUrl; a.download = f.name; document.body.append(a); a.click(); a.remove(); } } catch (e) { if (e.name !== 'AbortError') toast('It couldn’t be sent. Press and hold the picture to save it instead.'); } },
+  newTrip() { ui.tripDraft = { name: '', need: { casual: 3, dinner: 1, formal: 0 }, jacket: true }; tripSheet(); },
+  less(b) { ui.tripDraft.name = $('#tripName').value; ui.tripDraft.need[b.dataset.v]--; tripSheet(); }, moreOf(b) { ui.tripDraft.name = $('#tripName').value; ui.tripDraft.need[b.dataset.v]++; tripSheet(); }, tripJacket() { ui.tripDraft.name = $('#tripName').value; ui.tripDraft.jacket = !ui.tripDraft.jacket; tripSheet(); },
+  async makeTrip() {
+    const d = ui.tripDraft, name = $('#tripName').value.trim() || 'My trip', r = plan(d.need, d.jacket, ++ui.seed); if (!r.outfits.length) return toast(`You can’t make a complete outfit for ${OUTING[r.short[0]].toLowerCase()} yet.`);
+    const t = { id: uid(), name, outfits: r.outfits.map(o => ({ outing: o.outing, ids: o.items.map(i => i.id) })), packed: [], t: Date.now(), jacket: d.jacket }; closeSheet(); await saveTrips([t, ...trips()]); ui.trip = t.id; render();
+    if (r.short.length) toast(`Nothing complete for ${r.short.map(x => OUTING[x].toLowerCase()).join(' or ')}, so that’s left out.`); else if (r.repeats) toast('You’ll need to repeat an outfit. There aren’t enough different ones.');
+  },
+  openTrip(b) { ui.trip = b.dataset.id; render(); }, tripsBack() { ui.trip = null; render(); },
+  async packed(b) { const t = trips().find(x => x.id === ui.trip), y = scrollY; t.packed = flip(t.packed, b.dataset.id); b.setAttribute('aria-pressed', t.packed.includes(b.dataset.id)); if (pieces(t).every(i => t.packed.includes(i.id))) { hearts(b, 12); toast('All packed. Have a lovely time!'); } await saveTrips(trips()); scrollTo(0, y); },
+  async retrip() { const t = trips().find(x => x.id === ui.trip), need = {}; for (const o of t.outfits) need[o.outing] = (need[o.outing] || 0) + 1; const r = plan(need, t.outfits.some(o => o.ids.some(id => (item(id) || {}).type === 'outer')), ++ui.seed * 7); if (!r.outfits.length) return; t.outfits = r.outfits.map(o => ({ outing: o.outing, ids: o.items.map(i => i.id) })); const keep = pieces(t).map(i => i.id); t.packed = t.packed.filter(x => keep.includes(x)); await saveTrips(trips()); render(); },
+  async dropTrip() { const all = trips(), t = all.find(x => x.id === ui.trip); ui.trip = null; await saveTrips(all.filter(x => x !== t)); render(); toast('Trip deleted.', 'Undo', async () => { await saveTrips(all); render(); }); },
+  buy() { ui.buy = true; ui.found = {}; render(); }, buyBack() { ui.buy = false; render(); },
+  async shop(b) { const x = ui.buyList[+b.dataset.n], id = x.item.id, y = scrollY, put = v => { ui.found[id] = v; if (ui.tab === 'wardrobe' && ui.buy) { const at = scrollY; render(); scrollTo(0, at); } }; put('wait'); try { put(await Shops.find(x.item.type, x.item.colors[0])); } catch (e) { put('none'); } },
+  dWarm() { keepText(); ui.draft.warm = !E.isWarm(ui.draft); itemSheet(); }, dDry() { keepText(); ui.draft.dry = !E.keepDry(ui.draft); itemSheet(); },
+  tab(b) { ui.tab = b.dataset.tab; ui.votes = null; ui.trip = null; ui.buy = false; if (ui.tab === 'outfits') { ui.seg = 'liked'; ui.month = null; } if (b.dataset.tab === 'style') { ui.anchor = null; ui.styleSets = {}; } if (ui.tab === 'today') ui.again = false; lastScreen = ''; render(); },
   outing(b) { ui.outing = b.dataset.v; setMeta('ui', { outing: ui.outing, jacket: ui.jacket }); render(); }, styleOuting(b) { ui.styleOuting = b.dataset.v; render(); },
   jacket() { ui.jacket = !ui.jacket; setMeta('ui', { outing: ui.outing, jacket: ui.jacket }); render(); },
   async heart(b) { const e = currentSet().list[+b.dataset.n]; if (!e) return; const on = !likesOf(e.ids).length; b.setAttribute('aria-pressed', on); if (on) hearts(b, 5); await setLike(e.ids, on); toast(on ? 'Saved to Liked.' : 'Removed from Liked.'); },
@@ -346,7 +467,7 @@ const act = {
   dColour(b) { keepText(); const d = ui.draft; if (d.colors.length === 4 && !d.colors.includes(b.dataset.v)) return toast('Four colours at most. Tap one to take it off.'); d.colors = flip(d.colors, b.dataset.v); itemSheet(); },
   async saveItem() {
     keepText(); const d = ui.draft; if (!d.colors.length) return toast('Pick at least one colour.'); if (!d.goodFor.length) return toast('Pick at least one kind of outing.');
-    const row = { id: d.id, name: d.name.trim() || `${COLOUR[d.colors[0]] || d.colors[0]} ${TYPE_ONE[d.type].toLowerCase()}`.replace(/^./, c => c.toUpperCase()), type: d.type, colors: d.colors, patterned: d.patterned, goodFor: E.OUTINGS.filter(o => d.goodFor.includes(o)), hidden: !!d.hidden, note: d.note.trim(), cut: !!d.isCut, img: d.img, added: d.added || Date.now() };
+    const row = { id: d.id, name: d.name.trim() || `${COLOUR[d.colors[0]] || d.colors[0]} ${TYPE_ONE[d.type].toLowerCase()}`.replace(/^./, c => c.toUpperCase()), type: d.type, colors: d.colors, patterned: d.patterned, goodFor: E.OUTINGS.filter(o => d.goodFor.includes(o)), hidden: !!d.hidden, note: d.note.trim(), cut: !!d.isCut, img: d.img, warm: d.warm, dry: d.dry, added: d.added || Date.now() };
     if (!await save(() => Store.put('items', row))) return;
     S.items = d.isNew ? [...S.items, row] : S.items.map(i => i.id === row.id ? row : i); S.meta.today = null; ui.swipe = null; retrain(); closeSheet(); if (ui.tab === 'today') ui.tab = 'wardrobe'; render(); toast(d.isNew ? 'Added.' : 'Saved.');
   },
@@ -359,17 +480,20 @@ const act = {
   mergeFile() { finishLoad(false); }, replaceFile() { finishLoad(true); }
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) { e.preventDefault(); act[b.dataset.act](b); } });
-document.addEventListener('keydown', e => { if (ui.tab !== 'swipes' || sheet.open) return; if (e.key === 'ArrowRight') rate('like'); if (e.key === 'ArrowLeft') rate('dislike'); });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'city') { e.preventDefault(); return act.findCity(); } if (ui.tab !== 'swipes' || sheet.open) return; if (e.key === 'ArrowRight') rate('like'); if (e.key === 'ArrowLeft') rate('dislike'); });
 
 /* ---------- start ---------- */
 let openedOn = today();
-document.addEventListener('visibilitychange', () => { if (!document.hidden && openedOn !== today()) { openedOn = today(); ui.again = false; if (!sheet.open && S.model) render(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && openedOn !== today()) { openedOn = today(); ui.again = false; if (S.model) checkSky().catch(() => {}).then(() => { if (!sheet.open) render(); }); } });
 (async () => {
   const d = await Store.load(!!window.PADAN_SEED);
   S.items = d.items.sort((a, b) => a.added - b.added); S.events = d.events; S.bans = d.bans; d.meta.forEach(m => { S.meta[m.id] = m.value; });
   if (window.PADAN_SEED) Object.assign(S, E.readBackup(JSON.stringify(window.PADAN_SEED)));
   if (S.meta.ui) { ui.outing = E.OUTINGS.includes(S.meta.ui.outing) ? S.meta.ui.outing : 'casual'; ui.jacket = S.meta.ui.jacket !== false; }
-  retrain(); render();
+  retrain();
+  // Wait a moment for the day's first forecast, but never hold her up.
+  if (S.meta.place && !sky()) await Promise.race([checkSky().catch(() => {}), new Promise(r => setTimeout(r, 1800))]);
+  render(); Store.prune(new Set(S.events.map(e => e.id))).catch(() => {});
   if ('serviceWorker' in navigator && !window.PADAN_SEED && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
 })();

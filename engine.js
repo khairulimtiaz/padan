@@ -101,9 +101,18 @@ function missing(items, outing, anchor) {
   return out;
 }
 
+/* Weather sense. She can set these on an item; until then the name is a fair clue. */
+const isWarm = i => i.warm === undefined ? /coat|fleece|wool|puffer|parka|padded|down|knit/i.test(i.name) : !!i.warm;
+const keepDry = i => i.dry === undefined ? /long skirt|tiered|maxi|suede|satin|silk|velvet/i.test(i.name) : !!i.dry;
+function weatherScore(its, wx) {
+  if (!wx) return 0; let s = 0;
+  for (const i of its) { if (wx.rain && keepDry(i)) s -= 4; if (wx.cold && i.type === 'outer' && !isWarm(i)) s -= 2.5; }
+  return s;
+}
+
 /* Returns { outfits:[{items, fresh, repeat}], missing:[], looped, noShoes, noJacket } */
 function suggest(o) {
-  const { items, events, bans, model, outing = 'any', jacket = true, today = dateString(), seed = 1, count = 3 } = o;
+  const { items, events, bans, model, outing = 'any', jacket = true, today = dateString(), seed = 1, count = 3, weather = null } = o;
   const shown = new Set(o.shown || []), rand = rng(seed);
   const anchor = o.anchorId ? items.find(i => i.id === o.anchorId) : null;
   const res = { outfits: [], missing: missing(items, outing, anchor), looped: false, noShoes: false, noJacket: false, total: 0 };
@@ -140,13 +149,13 @@ function suggest(o) {
     let best = null, bs = -1e9;
     for (const c of outers.length ? outers : [null]) for (const s of shoes.length ? shoes : [null]) {
       const its = order([...core, c, s].filter(Boolean)); if (!ok(its)) continue;
-      const v = score(model, its) + rand() * 0.5; if (v > bs) { bs = v; best = its; }
+      const v = score(model, its) + weatherScore(its, weather) + rand() * 0.5; if (v > bs) { bs = v; best = its; }
     }
     return best;
   };
   // With only patterned tudung to choose from, a patterned top cannot help being busy, so do not bury it.
   const plain = pool('tudung').some(t => !t.patterned), ease = its => !plain && its.some(i => i.patterned && (i.type === 'top' || i.type === 'dress')) ? 1.5 : 0;
-  let cand = cores.map(its => { const level = repeatLevel(its); return { its, key: lookKey(its), level, s: score(model, its) + ease(its) + rand() * 0.35 - level * 50 }; });
+  let cand = cores.map(its => { const level = repeatLevel(its); return { its, key: lookKey(its), level, s: score(model, its) + ease(its) + weatherScore(its, weather) + rand() * 0.35 - level * 50 }; });
   res.total = cand.length;
   let left = cand.filter(c => !shown.has(c.key));
   if (left.length < Math.min(count, cand.length)) { if (shown.size) res.looped = true; left = cand; }
@@ -167,6 +176,7 @@ function suggest(o) {
   // New should not mean mismatched: leave out clashing tudung and top while there are others to offer.
   const kind = untried.filter(c => { const f = features(c.its); return !f.includes('r:top-clash') && !(plain && f.includes('r:top-busy')); });
   if (kind.length >= 3) untried = kind;
+  if (weather && weather.rain) { const dry = untried.filter(c => !c.its.some(keepDry)); if (dry.length) untried = dry; }
   const half = untried.slice(0, Math.max(3, Math.ceil(untried.length / 2))).map(c => Object.assign({}, c, { s: rand() * 2 }));
   if (picks.length < count) take(half, true) || take(left, false);
   return res;
@@ -178,6 +188,59 @@ function tudungsFor(o) {
   const rest = ids.map(id => items.find(i => i.id === id)).filter(i => i && i.type !== 'tudung');
   return items.filter(t => t.type === 'tudung' && !t.hidden && fits(t, outing) && !rest.some(r => banned.has(pairKey(r.id, t.id))) && (outing !== 'any' || shareOuting([t, ...rest])))
     .map(t => ({ t, s: score(model, order([t, ...rest])) })).sort((a, b) => b.s - a.s).map(x => x.t);
+}
+
+/* Pack light: enough different looks for every outing from as few pieces as possible.
+   need: {casual, dinner, formal}. No top or dress more than twice, no tudung more than three times. */
+function packTrip(o) {
+  const { items, bans, model, need, jacket = true, seed = 1 } = o, r = rng(seed), banned = new Set(bans.map(b => pairKey(b.a, b.b)));
+  const clean = its => !its.some((a, i) => its.slice(i + 1).some(b => banned.has(pairKey(a.id, b.id))));
+  const of = (t, g) => items.filter(i => !i.hidden && i.type === t && i.goodFor.includes(g)), slots = [], pools = {}, short = [];
+  for (const g of OUTINGS) {
+    if (!need[g]) continue; const all = [];
+    for (const t of of('tudung', g)) { for (const a of of('top', g)) for (const b of of('bottom', g)) all.push([t, a, b]); for (const d of of('dress', g)) all.push([t, d]); }
+    pools[g] = all.filter(clean).map(its => ({ its, key: lookKey(its), s: score(model, its) })).sort((a, b) => b.s - a.s).slice(0, 250);
+    if (!pools[g].length) short.push(g); else for (let k = 0; k < need[g]; k++) slots.push(g);
+  }
+  if (!slots.length) return { outfits: [], pieces: [], short };
+  const cost = plan => {
+    const use = new Map(), looks = new Set(); let c = 0;
+    for (const p of plan) { c -= Math.max(-3, Math.min(3, p.s)) * 0.45; if (looks.has(p.key)) c += 12; looks.add(p.key); for (const i of p.its) use.set(i, (use.get(i) || 0) + 1); }
+    c += use.size; for (const [i, n] of use) { const max = i.type === 'top' || i.type === 'dress' ? 2 : i.type === 'tudung' ? 3 : 4; if (n > max) c += (n - max) * 5; } return c;
+  };
+  let best = null, bc = 1e9;
+  for (let go = 0; go < 6; go++) {
+    let plan = slots.map(g => pools[g][Math.floor(r() * Math.min(40, pools[g].length))]), c = cost(plan);
+    for (let k = 0; k < 2500; k++) { const n = Math.floor(r() * slots.length), P = pools[slots[n]], next = plan.slice(); next[n] = P[Math.floor(r() * P.length)]; const d = cost(next); if (d <= c || r() < Math.exp((c - d) / (1.2 * (1 - k / 2500) + 0.02))) { plan = next; c = d; } if (c < bc) { bc = c; best = plan; } }
+  }
+  // Then as few jackets and shoes as will cover everything.
+  const add = (type, on) => { const pick = best.map(() => null); if (!on) return pick; const left = new Set(best.map((_, n) => n)); while (left.size) { let top = null, tv = 0; for (const x of items.filter(i => !i.hidden && i.type === type)) { let v = 0; const can = [...left].filter(n => x.goodFor.includes(slots[n]) && clean([...best[n].its, x])); for (const n of can) v += 10 + score(model, order([...best[n].its, x])) - best[n].s; if (v > tv) { tv = v; top = { x, can }; } } if (!top) break; top.can.forEach(n => { pick[n] = top.x; left.delete(n); }); } return pick; };
+  const J = add('outer', jacket), F = add('shoes', true);
+  const outfits = best.map((p, n) => { const all = order([...p.its, J[n], F[n]].filter(Boolean)); return { outing: slots[n], items: clean(all) ? all : order([...p.its, J[n]].filter(Boolean)) }; });
+  return { outfits, pieces: order([...new Set(outfits.flatMap(x => x.items))]), short, repeats: outfits.length - new Set(best.map(p => p.key)).size };
+}
+
+/* Which one plain piece would open up the most outfits she would probably like? */
+const SHOP = { tudung: ['cream', 'beige', 'navy', 'black', 'white', 'grey', 'pink', 'brown', 'maroon', 'lightblue'], top: ['white', 'cream', 'navy', 'black', 'lightblue', 'pink', 'butter', 'beige', 'brown', 'maroon'], bottom: ['black', 'cream', 'beige', 'navy', 'grey', 'white', 'brown'], dress: ['black', 'navy', 'beige', 'maroon', 'lightblue', 'brown'], outer: ['beige', 'black', 'navy', 'grey'] };
+function toBuy(o) {
+  const { items, events, model } = o, own = items.filter(i => !i.hidden), of = t => own.filter(i => i.type === t), looks = [];
+  const mains = (tops, bottoms, dresses) => [...tops.flatMap(a => bottoms.map(b => [a, b])), ...dresses.map(d => [d])];
+  const flat = its => { let z = 0; for (const n of features(order(its))) if (n[0] !== 'i' && n[0] !== 'p') z += model.w[n] || 0; return z; }; // judge by colour and pattern, so new pieces compete fairly
+  for (const t of of('tudung')) for (const m of mains(of('top'), of('bottom'), of('dress'))) if (shareOuting([t, ...m])) looks.push(flat([t, ...m]));
+  if (looks.length < 8) return [];
+  looks.sort((a, b) => b - a); const bar = looks[Math.floor(looks.length * 0.3)], out = [];
+  for (const type of ['tudung', 'top', 'bottom', 'dress']) {
+    let best = null;
+    for (const c of SHOP[type]) {
+      if (own.some(i => i.type === type && !i.patterned && group((i.colors || [])[0]) === group(c))) continue;
+      const x = { id: 'new-' + type + '-' + c, name: '', type, colors: [c], patterned: false, goodFor: OUTINGS.slice(), hidden: false, virtual: true };
+      const combos = type === 'tudung' ? mains(of('top'), of('bottom'), of('dress')).map(m => [x, ...m]) : of('tudung').flatMap(t => mains(type === 'top' ? [x] : type === 'dress' ? [] : of('top'), type === 'bottom' ? [x] : type === 'dress' ? [] : of('bottom'), type === 'dress' ? [x] : []).map(m => [t, ...m]));
+      const good = combos.filter(shareOuting).map(its => ({ its: order(its), s: flat(its) })).filter(k => k.s >= bar).sort((a, b) => b.s - a.s);
+      const v = good.length + good.reduce((a, k) => a + k.s - bar, 0) * 0.15; if (good.length && (!best || v > best.v)) best = { item: x, count: good.length, v, looks: good };
+    }
+    if (best) { const show = []; for (const k of best.looks) if (show.length < 4 && !show.some(q => q.filter(i => k.its.includes(i)).length > 1 + (type === 'dress' ? 0 : 0))) show.push(k.its); for (const k of best.looks) if (show.length < 4 && !show.includes(k.its)) show.push(k.its); out.push({ item: best.item, count: best.count, looks: show }); }
+  }
+  return out.sort((a, b) => b.count - a.count);
 }
 
 /* Next outfit for the taste swipes: one that shows pieces and pairs she has rated least. */
@@ -208,21 +271,24 @@ function applyPatch(mine, items) {
 }
 
 /* Checks a wardrobe or backup file. Throws a message a person can read. */
+const PIC = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 function readBackup(text) {
   let d; try { d = JSON.parse(text); } catch (e) { throw new Error('That file is not a Padan wardrobe file.'); }
   if (!d || d.app !== 'padan' || !Array.isArray(d.items)) throw new Error('That file is not a Padan wardrobe file.');
   if (d.version > 1) throw new Error('That file was made by a newer version of the app.');
   const ids = new Set();
   const items = d.items.map(i => {
-    if (!i || typeof i.id !== 'string' || ids.has(i.id) || !TYPES.includes(i.type) || typeof i.img !== 'string' || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(i.img)) throw new Error('That file is damaged, so nothing was changed.');
+    if (!i || typeof i.id !== 'string' || ids.has(i.id) || !TYPES.includes(i.type) || typeof i.img !== 'string' || !PIC.test(i.img)) throw new Error('That file is damaged, so nothing was changed.');
     ids.add(i.id);
-    return { id: i.id, name: String(i.name || 'Item').slice(0, 60), type: i.type, colors: (Array.isArray(i.colors) ? i.colors : []).map(String).slice(0, 4), patterned: !!i.patterned, goodFor: OUTINGS.filter(o => (i.goodFor || []).includes(o)), hidden: !!i.hidden, note: String(i.note || '').slice(0, 80), cut: !!i.cut, img: i.img, added: Number(i.added) || 0, was: i.was && typeof i.was.name === 'string' && Array.isArray(i.was.colors) ? { name: i.was.name, colors: i.was.colors.map(String) } : undefined };
+    return { id: i.id, name: String(i.name || 'Item').slice(0, 60), type: i.type, colors: (Array.isArray(i.colors) ? i.colors : []).map(String).slice(0, 4), patterned: !!i.patterned, goodFor: OUTINGS.filter(o => (i.goodFor || []).includes(o)), hidden: !!i.hidden, note: String(i.note || '').slice(0, 80), cut: !!i.cut, img: i.img, warm: typeof i.warm === 'boolean' ? i.warm : undefined, dry: typeof i.dry === 'boolean' ? i.dry : undefined, added: Number(i.added) || 0, was: i.was && typeof i.was.name === 'string' && Array.isArray(i.was.colors) ? { name: i.was.name, colors: i.was.colors.map(String) } : undefined };
   });
-  const events = (Array.isArray(d.events) ? d.events : []).filter(e => e && typeof e.id === 'string' && ['wear', 'like', 'dislike'].includes(e.kind) && Array.isArray(e.ids) && /^\d{4}-\d\d-\d\d$/.test(e.date)).map(e => ({ id: e.id, kind: e.kind, ids: e.ids.map(String), outing: OUTINGS.includes(e.outing) ? e.outing : 'any', date: e.date, t: Number(e.t) || 0 }));
+  const events = (Array.isArray(d.events) ? d.events : []).filter(e => e && typeof e.id === 'string' && ['wear', 'like', 'dislike'].includes(e.kind) && Array.isArray(e.ids) && /^\d{4}-\d\d-\d\d$/.test(e.date)).map(e => ({ id: e.id, kind: e.kind, ids: e.ids.map(String), outing: OUTINGS.includes(e.outing) ? e.outing : 'any', date: e.date, t: Number(e.t) || 0, ...(typeof e.thumb === 'string' && PIC.test(e.thumb) ? { thumb: e.thumb } : {}) }));
   const bans = (Array.isArray(d.bans) ? d.bans : []).filter(b => b && typeof b.a === 'string' && typeof b.b === 'string').map(b => ({ id: pairKey(b.a, b.b), a: b.a, b: b.b }));
-  return { items, events, bans, patch: d.patch === true };
+  const photos = (Array.isArray(d.photos) ? d.photos : []).filter(p => p && typeof p.id === 'string' && typeof p.img === 'string' && PIC.test(p.img)).map(p => ({ id: p.id, img: p.img }));
+  const trips = (Array.isArray(d.trips) ? d.trips : []).filter(t => t && typeof t.id === 'string' && Array.isArray(t.outfits)).map(t => ({ id: t.id, name: String(t.name || 'Trip').slice(0, 40), outfits: t.outfits.filter(x => x && Array.isArray(x.ids)).map(x => ({ outing: OUTINGS.includes(x.outing) ? x.outing : 'casual', ids: x.ids.map(String) })), packed: (Array.isArray(t.packed) ? t.packed : []).map(String), t: Number(t.t) || 0 }));
+  return { items, events, bans, photos, trips, patch: d.patch === true };
 }
 
-const api = { TYPES, OUTINGS, LOOK_DAYS, GARMENT_DAYS, NEUTRAL, pairKey, daysBetween, dateString, rng, order, lookKey, mainKey, features, train, score, suggest, nextSwipe, missing, readBackup, tudungsFor, applyPatch };
+const api = { TYPES, OUTINGS, LOOK_DAYS, GARMENT_DAYS, NEUTRAL, pairKey, daysBetween, dateString, rng, order, lookKey, mainKey, features, train, score, suggest, nextSwipe, missing, readBackup, tudungsFor, applyPatch, isWarm, keepDry, packTrip, toBuy };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);
