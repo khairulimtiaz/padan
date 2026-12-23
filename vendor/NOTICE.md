@@ -1,0 +1,2 @@
+- `ort*`: ONNX Runtime Web 1.31.1, Microsoft, MIT License. https://github.com/microsoft/onnxruntime
+- `u2netp.onnx`: U-2-Net (small), Xuebin Qin and others, Apache License 2.0. https://github.com/xuebinqin/U-2-Net

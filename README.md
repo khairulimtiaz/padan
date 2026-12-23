@@ -18,7 +18,7 @@ Picks complete outfits from one person's wardrobe and learns from what she choos
 
 ## Updating
 
-Upload the changed files. Her wardrobe and history are stored on her phone and are not touched. Keep the database name, store names and item ids the same in `store.js`.
+Push to `main`. Her wardrobe and history are stored on her phone and are not touched. Keep the database name, store names and item ids the same in `store.js`.
 
 ## Files
 
@@ -26,7 +26,8 @@ Upload the changed files. Her wardrobe and history are stored on her phone and a
 |---|---|
 | `engine.js` | Outfit rules, ranking, learning, backup checks. No screen code, so it can be tested in Node |
 | `store.js` | Saves to IndexedDB on the phone |
-| `photo.js` | Shrinks photos, removes plain backgrounds, guesses the colour |
+| `photo.js` | Cuts items out of photos, evens out the lighting, guesses the colour |
+| `vendor/` | The cutter: ONNX Runtime Web and the small U-2-Net model, fetched on first use and run on the phone |
 | `app.js`, `style.css` | Screens |
 | `sw.js` | Opens the app offline |
 

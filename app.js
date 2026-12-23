@@ -6,11 +6,11 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const TYPE_ONE = { tudung: 'Tudung', top: 'Top', bottom: 'Bottom', dress: 'Dress or set', outer: 'Jacket', shoes: 'Shoes' };
 const TYPE_MANY = { tudung: 'Tudung', top: 'Tops', bottom: 'Bottoms', dress: 'Dresses and sets', outer: 'Jackets', shoes: 'Shoes' };
 const OUTING = { casual: 'Casual', dinner: 'Dinner or date', formal: 'Formal' };
-const COLOUR = { lightblue: 'light blue' };
+const COLOUR = { lightblue: 'light blue', butter: 'butter yellow' };
 const GOAL = 30;
 
 const S = { items: [], events: [], bans: [], meta: {}, model: null };
-const ui = { tab: 'today', outing: 'casual', jacket: true, again: false, anchor: null, styleOuting: 'any', styleSets: {}, swipe: null, swipeLog: [], draft: null, pair: null, seed: Date.now() % 1e9 };
+const ui = { tab: 'today', outing: 'casual', jacket: true, again: false, anchor: null, styleOuting: 'any', styleSets: {}, swipe: null, swipeLog: [], draft: null, pair: null, seed: Date.now() % 1e9, likedFor: 'all', open: null };
 const urls = new Map();
 
 /* ---------- data ---------- */
@@ -29,6 +29,19 @@ function setMeta(id, value) { S.meta[id] = value; return save(() => Store.put('m
 async function save(work) { try { await work(); return true; } catch (e) { console.error(e); toast('That could not be saved. Your phone may be out of space.'); return false; } }
 const addEvent = e => { S.events.push(e); retrain(); return save(() => Store.put('events', e)); };
 const dropEvent = id => { S.events = S.events.filter(e => e.id !== id); retrain(); return save(() => Store.del('events', id)); };
+
+const sameIds = (a, b) => a.length === b.length && a.every(x => b.includes(x));
+const likesOf = ids => S.events.filter(e => e.kind === 'like' && sameIds(e.ids, ids));
+async function setLike(ids, on) {
+  const drop = S.events.filter(e => (e.kind === 'like' || (on && e.kind === 'dislike')) && sameIds(e.ids, ids)); S.events = S.events.filter(e => !drop.includes(e));
+  const add = on ? { id: uid(), kind: 'like', ids: [...ids], outing: 'any', date: today(), t: Date.now() } : null; if (add) S.events.push(add);
+  retrain(); return save(async () => { for (const e of drop) await Store.del('events', e.id); if (add) await Store.put('events', add); });
+}
+function library() { // every outfit she said she would wear, newest first, without doubles
+  const seen = new Set(), out = [];
+  for (const e of S.events.filter(x => x.kind === 'like').sort((a, b) => b.t - a.t)) { const k = [...e.ids].sort().join(); if (seen.has(k)) continue; seen.add(k); const its = e.ids.map(item); if (its.every(i => i && !i.hidden) && !banned(its)) out.push(e.ids); }
+  return out;
+}
 
 let toastTimer;
 function toast(text, label, fn) {
@@ -79,10 +92,11 @@ function board(its, tag = '') {
 }
 const names = its => esc(its.map(i => i.name).join(', '));
 const notes = its => its.filter(i => i.note).map(i => `<p class="note">${esc(i.note)}</p>`).join('');
+const heart = (ids, attr) => { const on = likesOf(ids).length > 0; return `<button class="btn alt heart" data-act="heart" ${attr} aria-pressed="${on}" aria-label="Like this outfit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5 4.2 12.9a5 5 0 0 1 7.1-7.1l.7.8.7-.8a5 5 0 0 1 7.1 7.1z"/></svg></button>`; };
 function pager(set) {
   return `<div class="pager ${set.list.length > 1 ? 'many' : ''}" tabindex="0" aria-label="Outfits, swipe sideways">${set.list.map((e, n) => {
     const its = e.ids.map(item), tag = e.fresh ? '<span class="tag new">Something new</span>' : e.repeat ? '<span class="tag">Worn recently</span>' : '';
-    return `<article class="card" aria-label="Outfit ${n + 1} of ${set.list.length}">${board(its, tag)}<div class="info"><div class="stack" style="gap:8px"><p class="names">${names(its)}</p>${notes(its)}</div><div class="acts"><button class="btn" data-act="wear" data-n="${n}">Wear this</button><button class="btn alt" data-act="pair" data-n="${n}" style="background:#f3ecd2;flex:0 0 auto;padding:0 14px">Never pair…</button></div></div></article>`;
+    return `<article class="card" aria-label="Outfit ${n + 1} of ${set.list.length}">${board(its, tag)}<div class="info"><div class="stack" style="gap:8px"><p class="names">${names(its)}</p>${notes(its)}</div><div class="acts"><button class="btn" data-act="wear" data-n="${n}">Wear this</button>${heart(e.ids, `data-n="${n}"`)}</div><div class="row between more">${ui.tab === 'style' && ui.anchor && item(ui.anchor).type === 'tudung' ? '<span></span>' : `<button class="link" data-act="swap" data-n="${n}">Other tudung</button>`}<button class="link" data-act="pair" data-n="${n}">Never pair…</button></div></div></article>`;
   }).join('')}</div>`;
 }
 const chips = (all, on, act) => `<div class="chips">${all.map(([k, l]) => `<button class="chip" data-act="${act}" data-v="${k}" aria-pressed="${on === k}">${l}</button>`).join('')}</div>`;
@@ -119,6 +133,17 @@ function styleScreen() {
   const set = styleSet(), options = [['any', 'Anywhere'], ...E.OUTINGS.filter(o => a.goodFor.includes(o)).map(o => [o, OUTING[o]])];
   return `<div class="stack"><div class="in"><button class="link" style="margin-left:-6px" data-act="unanchor">All items</button><h1>${esc(a.name)}</h1></div><div class="in">${chips(options, ui.styleOuting, 'styleOuting').replace('</div>', (a.type === 'outer' ? '' : jacketChip()) + '</div>')}</div>${results(set, styleOpts())}</div>`;
 }
+function likedScreen() {
+  const all = library(), f = ui.likedFor, list = f === 'all' ? all : all.filter(ids => ids.every(id => item(id).goodFor.includes(f)));
+  const body = !all.length ? `<div class="panel"><h2>Nothing here yet</h2><p>Outfits you say you’d wear are kept here. Tap the heart on a suggestion, or rate some outfits.</p><button class="btn" data-act="swipes">Rate outfits</button></div>` :
+    !list.length ? '<div class="panel"><p>None of your liked outfits are marked for this kind of outing.</p></div>' :
+    `<div class="minis">${list.map(ids => { const its = ids.map(item); return `<button class="mini" data-act="openLiked" data-ids="${esc(ids.join(' '))}" aria-label="${names(its)}">${board(its)}</button>`; }).join('')}</div>`;
+  return `<div class="in stack" style="gap:16px"><div><h1>Outfits you’d wear</h1>${all.length ? `<p class="soft">${all.length} saved</p>` : ''}</div>${all.length ? chips([['all', 'All'], ...Object.entries(OUTING)], f, 'likedFor') : ''}${body}</div>`;
+}
+function likedSheet(ids) {
+  const its = ids.map(item), key = E.lookKey(its), last = S.events.filter(e => e.kind === 'wear' && E.lookKey(e.ids.map(item).filter(Boolean)) === key).map(e => e.date).sort().pop(), n = last ? E.daysBetween(last, today()) : -1;
+  ui.open = ids; openSheet(`<div class="card">${board(its)}</div><p class="names">${names(its)}</p>${last ? `<p class="small soft">Last worn ${n === 0 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`}.</p>` : ''}${notes(its)}<button class="btn wide" data-act="wearLiked">Wear this today</button><div class="row between"><button class="link" data-act="unlike">Remove from liked</button><button class="link" data-act="close">Close</button></div>`);
+}
 function wardrobeScreen() {
   const recent = S.events.filter(e => e.kind === 'wear').sort((a, b) => b.t - a.t).slice(0, 10), last = S.meta.backup;
   const day = d => { const n = E.daysBetween(d, today()); return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : new Date(d + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
@@ -141,7 +166,7 @@ let lastScreen = '';
 function render() {
   const where = !S.items.length ? 'welcome' : ui.tab + (ui.tab === 'style' && ui.anchor ? ':' + ui.anchor : '');
   view.innerHTML = (Store.temporary && !window.PADAN_SEED ? '<div class="in" style="padding-bottom:12px"><p class="note">This browser isn’t letting Padan save, so anything you add will be lost when you close it. Turn off private browsing, or open it from your home screen.</p></div>' : '') +
-    (where === 'welcome' ? welcome() : ui.tab === 'today' ? todayScreen() : ui.tab === 'style' ? styleScreen() : ui.tab === 'swipes' ? swipeScreen() : wardrobeScreen());
+    (where === 'welcome' ? welcome() : ui.tab === 'today' ? todayScreen() : ui.tab === 'style' ? styleScreen() : ui.tab === 'swipes' ? swipeScreen() : ui.tab === 'liked' ? likedScreen() : wardrobeScreen());
   $('#tabs').hidden = where === 'welcome' || ui.tab === 'swipes';
   document.querySelectorAll('#tabs button').forEach(b => b.dataset.tab === ui.tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   if (where !== lastScreen) { scrollTo(0, 0); lastScreen = where; }
@@ -180,11 +205,11 @@ const toggles = (all, on, act) => `<div class="chips">${all.map(([k, l]) => `<bu
 function itemSheet() {
   const d = ui.draft, y = sheet.scrollTop;
   openSheet(`<h2>${d.isNew ? 'New item' : 'Edit item'}</h2><div class="preview"><img src="${d.img}" alt="Preview"></div>
-  ${d.source ? `<div class="chips"><button class="chip" data-act="turn">Turn</button><button class="chip" data-act="cut" aria-pressed="${d.cut}"${d.already ? ' disabled' : ''}>Remove background</button></div>${d.cut && !d.already ? `<label class="field"><span>How much to remove</span><input type="range" id="strength" min="8" max="60" value="${d.strength}"></label>` : ''}<p class="small soft">If the background won’t come off cleanly, press and hold the item in your Photos app, save the cut-out, and pick that picture instead.</p>` : ''}
-  <button class="btn alt" data-act="photo">${d.isNew ? 'Choose a different photo' : 'Change photo'}</button>
+  ${d.source ? `<div class="chips"><button class="chip" data-act="turn">Turn</button>${d.already ? '' : `<button class="chip" data-act="cut" aria-pressed="${d.cut}">Cut out</button>`}${d.already || d.cut ? `<button class="chip" data-act="lighting" aria-pressed="${d.light}">Fix lighting</button>` : ''}</div>${d.cut && !d.already ? '<button class="btn alt" data-act="touch">Fix the cut-out by tapping</button>' : ''}` : ''}
+  <button class="link" data-act="add2">${d.isNew ? 'Use a different photo' : 'Change photo'}</button>
   <label class="field"><span>Name</span><input type="text" id="dName" maxlength="60" value="${esc(d.name)}" placeholder="Like “Black pleated skirt”" autocomplete="off"></label>
   <fieldset><legend>Type</legend>${toggles(Object.entries(TYPE_ONE), k => d.type === k, 'dType')}</fieldset>
-  <fieldset><legend>Colours, main one first (up to 3)</legend><div class="sw">${Object.entries(Photo.PALETTE).map(([k, c]) => { const n = d.colors.indexOf(k); return `<button data-act="dColour" data-v="${k}" aria-pressed="${n >= 0}"><i style="background:${c}">${n >= 0 ? n + 1 : ''}</i>${COLOUR[k] || k}</button>`; }).join('')}</div></fieldset>
+  <fieldset><legend>Colours, main one first (up to 4)</legend><div class="sw">${Object.entries(Photo.PALETTE).map(([k, c]) => { const n = d.colors.indexOf(k); return `<button data-act="dColour" data-v="${k}" aria-pressed="${n >= 0}"><i style="background:${c}">${n >= 0 ? n + 1 : ''}</i>${COLOUR[k] || k}</button>`; }).join('')}</div></fieldset>
   <fieldset><legend>Pattern</legend>${toggles([['0', 'Plain'], ['1', 'Patterned']], k => d.patterned === (k === '1'), 'dPattern')}</fieldset>
   <fieldset><legend>Good for</legend>${toggles(Object.entries(OUTING), k => d.goodFor.includes(k), 'dFor')}</fieldset>
   <label class="field"><span>Reminder (optional)</span><input type="text" id="dNote" maxlength="80" value="${esc(d.note)}" placeholder="Like “Needs an inner”" autocomplete="off"></label>
@@ -194,21 +219,36 @@ function itemSheet() {
 }
 function keepText() { if (ui.draft && $('#dName')) { ui.draft.name = $('#dName').value; ui.draft.note = $('#dNote').value; } }
 function redoPhoto(d) {
-  let c = d.source, cut = d.already;
-  if (d.cut && !d.already) { const r = Photo.cutOut(d.source, d.strength); d.kept = r.kept; if (r.kept > 0.02) { c = r.canvas; cut = true; } }
-  d.img = Photo.toData(c, cut); d.isCut = cut; return c;
+  const r = Photo.finish(d.source, { mask: d.cut && !d.already ? d.mask : null, already: d.already, light: d.light, patterned: d.patterned });
+  d.img = Photo.toData(r.canvas, r.cut); d.isCut = r.cut; return r.canvas;
 }
-$('#pickPhoto').addEventListener('change', async e => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+const paint = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));
+async function usePhoto(file) {
+  const d = ui.draft || { isNew: true, id: uid(), name: '', type: 'top', colors: [], patterned: false, goodFor: ['casual'], note: '', hidden: false }; keepText();
+  openSheet('<h2>Cutting it out…</h2><p>The first time takes longer, because the app has to fetch a 20 MB cutter. Wi-Fi is best.</p><div class="meter busy"><i></i></div>'); ui.draft = d; await paint();
   try {
-    const src = await Photo.read(f), d = ui.draft || { isNew: true, id: uid(), name: '', type: 'top', colors: [], patterned: false, goodFor: ['casual'], note: '', hidden: false };
-    keepText(); ui.draft = d; d.source = src; d.already = Photo.hasHoles(src); d.cut = true; d.strength = 26;
-    let c = redoPhoto(d); if (!d.already && (d.kept < 0.06 || d.kept > 0.92)) { d.cut = false; c = redoPhoto(d); }
-    if (!d.colors.length) d.colors = [Photo.mainColour(c)]; itemSheet();
-  } catch (err) { console.error(err); toast(err.message || 'That picture could not be opened.'); }
-});
-let strengthTimer;
-sheet.addEventListener('input', e => { if (e.target.id !== 'strength') return; const d = ui.draft; d.strength = +e.target.value; clearTimeout(strengthTimer); strengthTimer = setTimeout(() => { if (ui.draft !== d) return; redoPhoto(d); const p = sheet.querySelector('.preview img'); if (p) p.src = d.img; }, 120); });
+    const src = await Photo.read(file); if (ui.draft !== d || !sheet.open) return;
+    d.source = src; d.already = Photo.hasHoles(src); d.cut = true; d.light = true; d.mask = null;
+    if (!d.already) { d.mask = await Photo.findItem(src); if (ui.draft !== d || !sheet.open) return; if (d.mask.kept < 0.03 || d.mask.kept > 0.95) d.cut = false; }
+    const c = redoPhoto(d); if (!d.colors.length) d.colors = [Photo.mainColour(c)]; itemSheet(); sheet.scrollTop = 0;
+    if (d.mask && !d.mask.smart) toast('The better cutter couldn’t load, so this is a rough cut. Try again with internet.');
+  } catch (err) { console.error(err); closeSheet(); toast('That picture could not be opened. Try a different one.'); }
+}
+$('#pickPhoto').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) usePhoto(f); });
+function addSheet() {
+  const paste = !!(navigator.clipboard && navigator.clipboard.read), d = ui.draft;
+  openSheet(`<h2>${d && !d.isNew ? 'Change photo' : 'Add an item'}</h2><button class="btn wide" data-act="photo">Take or choose a photo</button><p class="small soft">Lay it flat in daylight. Put pale clothes on something dark, and everything else on a white sheet, which also lets the app correct the colours.</p>${paste ? '<button class="btn alt wide" data-act="paste">Paste a cut-out from Photos</button><p class="small soft">For tricky pieces: open the picture in Photos, press and hold the item until it glows, tap Copy, then come back and paste.</p>' : ''}<button class="link" data-act="${d ? 'backItem' : 'close'}">${d ? 'Back' : 'Cancel'}</button>`); ui.draft = d;
+}
+/* Tapping on the photo adds or removes parts of the cut-out. */
+function touchSheet() {
+  const d = ui.draft; openSheet(`<h2>Tap to fix</h2><p>Faded parts are left out. Tap a missing part to add it, or an extra part to remove it.</p><div class="preview tapper"><canvas id="tapper"></canvas></div><div class="acts"><button class="btn alt" data-act="untap" ${d.steps && d.steps.length ? '' : 'disabled'}>Undo tap</button><button class="btn" data-act="touched">Done</button></div>`); ui.draft = d; drawTapper();
+  $('#tapper').onclick = e => { const r = e.target.getBoundingClientRect(), m = Photo.tap(d.source, d.mask, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); d.steps = [...(d.steps || []), d.mask].slice(-20); d.mask = m; drawTapper(); sheet.querySelector('[data-act=untap]').disabled = false; };
+}
+function drawTapper() {
+  const d = ui.draft, c = $('#tapper'), m = d.mask; c.width = m.w; c.height = m.h; const x = c.getContext('2d'); x.drawImage(d.source, 0, 0, m.w, m.h); const im = x.getImageData(0, 0, m.w, m.h), p = im.data;
+  for (let i = 0; i < m.on.length; i++) { const q = i % m.w, edge = m.on[i] && ((q && !m.on[i - 1]) || (q < m.w - 1 && !m.on[i + 1]) || (i >= m.w && !m.on[i - m.w]) || (i + m.w < m.on.length && !m.on[i + m.w])); if (edge) { p[i * 4] = 36; p[i * 4 + 1] = 56; p[i * 4 + 2] = 201; } else if (!m.on[i]) for (let k = 0; k < 3; k++) p[i * 4 + k] = p[i * 4 + k] * 0.25 + 185; }
+  x.putImageData(im, 0, 0);
+}
 
 /* ---------- files ---------- */
 let incoming = null;
@@ -217,10 +257,15 @@ $('#pickFile').addEventListener('change', async e => {
   try { incoming = E.readBackup(await f.text()); } catch (err) { return toast(err.message); }
   if (!incoming.items.length) return toast('That file has no clothes in it.');
   if (!S.items.length) return finishLoad(true);
+  if (incoming.patch) {
+    const rows = E.applyPatch(S.items, incoming.items); incoming = null; if (!rows.length) return toast('None of those items are in your wardrobe.');
+    if (!await save(() => Store.write({ items: rows, events: [], bans: [] }, false))) return;
+    S.items = S.items.map(i => rows.find(r => r.id === i.id) || i); retrain(); render(); return toast(`${rows.length} photos updated. Everything else is as you left it.`);
+  }
   confirmSheet(`Load ${incoming.items.length} items?`, 'Add them to your wardrobe, or replace everything on this phone with what’s in the file. Items you already have are updated from the file.', [['Add to my wardrobe', 'mergeFile'], ['Replace everything', 'replaceFile', 'red']]);
 });
 async function finishLoad(replace) {
-  const d = incoming; if (!d) return; incoming = null;
+  const d = incoming; if (!d) return; incoming = null; d.items.forEach(i => { delete i.was; });
   if (!await save(() => Store.write(d, replace))) return;
   if (replace) { Object.assign(S, { items: [], events: [], bans: [], meta: {} }); }
   for (const n of ['items', 'events', 'bans']) { const m = new Map(S[n].map(r => [r.id, r])); d[n].forEach(r => m.set(r.id, r)); S[n] = [...m.values()]; }
@@ -239,10 +284,25 @@ async function backup() {
 /* ---------- buttons ---------- */
 const flip = (l, v) => l.includes(v) ? l.filter(x => x !== v) : [...l, v];
 const act = {
-  anyway() { ui.anyway = true; render(); }, load() { $('#pickFile').click(); }, add() { ui.draft = null; $('#pickPhoto').click(); }, photo() { keepText(); $('#pickPhoto').click(); }, backup, close: closeSheet,
+  anyway() { ui.anyway = true; render(); }, load() { $('#pickFile').click(); }, add() { ui.draft = null; addSheet(); }, add2() { keepText(); addSheet(); }, backItem() { itemSheet(); }, photo() { keepText(); $('#pickPhoto').click(); }, async paste() {
+    try { for (const c of await navigator.clipboard.read()) { const t = ['image/png', ...c.types].find(k => c.types.includes(k) && k.startsWith('image/')); if (t) return usePhoto(await c.getType(t)); } toast('There’s no picture to paste. Copy one in Photos first.'); }
+    catch (e) { toast('Nothing was pasted. Copy the item in Photos, then try again.'); }
+  }, backup, close: closeSheet,
   tab(b) { ui.tab = b.dataset.tab; if (b.dataset.tab === 'style') { ui.anchor = null; ui.styleSets = {}; } if (ui.tab === 'today') ui.again = false; lastScreen = ''; render(); },
   outing(b) { ui.outing = b.dataset.v; setMeta('ui', { outing: ui.outing, jacket: ui.jacket }); render(); }, styleOuting(b) { ui.styleOuting = b.dataset.v; render(); },
   jacket() { ui.jacket = !ui.jacket; setMeta('ui', { outing: ui.outing, jacket: ui.jacket }); render(); },
+  async heart(b) { const e = currentSet().list[+b.dataset.n]; if (!e) return; const on = !likesOf(e.ids).length; b.setAttribute('aria-pressed', on); await setLike(e.ids, on); toast(on ? 'Saved to Liked.' : 'Removed from Liked.'); },
+  swap(b) { // same clothes, next best tudung
+    const n = +b.dataset.n, set = currentSet(), e = set.list[n]; if (!e) return; const anchored = ui.tab === 'style', outing = anchored ? ui.styleOuting : ui.outing;
+    const list = E.tudungsFor({ items: S.items, bans: S.bans, model: S.model, ids: e.ids, outing }), old = e.ids.find(id => item(id).type === 'tudung');
+    e.tried = [...new Set([...(e.tried || []), old])]; let next = list.find(t => !e.tried.includes(t.id)); if (!next) { e.tried = [old]; next = list.find(t => t.id !== old); }
+    if (!next) return toast('No other tudung goes with this one.');
+    e.ids = e.ids.map(id => id === old ? next.id : id); e.key = E.lookKey(e.ids.map(item)); e.fresh = false; e.repeat = false; if (!anchored) setMeta('today', S.meta.today);
+    const p = $('.pager'), x = p.scrollLeft, y = scrollY; render(); $('.pager').scrollLeft = x; scrollTo(0, y);
+  },
+  likedFor(b) { ui.likedFor = b.dataset.v; render(); }, openLiked(b) { likedSheet(b.dataset.ids.split(' ')); },
+  async wearLiked() { const ids = ui.open; closeSheet(); await addEvent({ id: uid(), kind: 'wear', ids, outing: 'any', date: today(), t: Date.now() }); ui.tab = 'today'; ui.again = false; lastScreen = ''; render(); },
+  async unlike() { const ids = ui.open; closeSheet(); await setLike(ids, false); render(); toast('Removed from Liked.', 'Undo', async () => { await setLike(ids, true); render(); }); },
   others() { const set = currentSet(); others(set, ui.tab === 'style' ? styleOpts() : todayOpts()); if (ui.tab === 'today') setMeta('today', S.meta.today); render(); const p = $('.pager'); if (p) p.scrollIntoView({ block: 'nearest' }); },
   async wear(b) {
     const e = currentSet().list[+b.dataset.n]; if (!e) return; const id = uid();
@@ -260,9 +320,15 @@ const act = {
   swipeDone() { ui.tab = 'today'; if (ui.swipeLog.length) S.meta.today = null; render(); }, like() { rate('like'); }, nope() { rate('dislike'); },
   async unswipe() { const id = ui.swipeLog.pop(), e = S.events.find(x => x.id === id); if (!e || busy) return; ui.swipe = e.ids.map(item).filter(Boolean); await dropEvent(id); render(); },
   edit(b) { const i = item(b.dataset.id); ui.draft = { ...i, colors: [...i.colors], goodFor: [...i.goodFor], isCut: i.cut }; itemSheet(); sheet.scrollTop = 0; },
-  turn() { keepText(); const d = ui.draft; d.source = Photo.rotate(d.source); redoPhoto(d); itemSheet(); }, cut() { keepText(); const d = ui.draft; d.cut = !d.cut; redoPhoto(d); itemSheet(); },
-  dType(b) { keepText(); ui.draft.type = b.dataset.v; itemSheet(); }, dPattern(b) { keepText(); ui.draft.patterned = b.dataset.v === '1'; itemSheet(); }, dFor(b) { keepText(); ui.draft.goodFor = flip(ui.draft.goodFor, b.dataset.v); itemSheet(); },
-  dColour(b) { keepText(); const d = ui.draft; if (d.colors.length === 3 && !d.colors.includes(b.dataset.v)) return toast('Three colours at most. Tap one to take it off.'); d.colors = flip(d.colors, b.dataset.v); itemSheet(); },
+  turn() {
+    keepText(); const d = ui.draft, m = d.mask; d.source = Photo.rotate(d.source); d.steps = [];
+    if (m) { const on = new Uint8Array(m.on.length); for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) on[x * m.h + (m.h - 1 - y)] = m.on[y * m.w + x]; d.mask = { ...m, on, w: m.h, h: m.w }; }
+    redoPhoto(d); itemSheet();
+  },
+  cut() { keepText(); const d = ui.draft; d.cut = !d.cut; redoPhoto(d); itemSheet(); }, lighting() { keepText(); const d = ui.draft; d.light = !d.light; redoPhoto(d); itemSheet(); },
+  touch() { keepText(); touchSheet(); }, untap() { const d = ui.draft; d.mask = d.steps.pop(); touchSheet(); }, touched() { const d = ui.draft; redoPhoto(d); itemSheet(); sheet.scrollTop = 0; },
+  dType(b) { keepText(); ui.draft.type = b.dataset.v; itemSheet(); }, dPattern(b) { keepText(); const d = ui.draft; d.patterned = b.dataset.v === '1'; if (d.source) redoPhoto(d); itemSheet(); }, dFor(b) { keepText(); ui.draft.goodFor = flip(ui.draft.goodFor, b.dataset.v); itemSheet(); },
+  dColour(b) { keepText(); const d = ui.draft; if (d.colors.length === 4 && !d.colors.includes(b.dataset.v)) return toast('Four colours at most. Tap one to take it off.'); d.colors = flip(d.colors, b.dataset.v); itemSheet(); },
   async saveItem() {
     keepText(); const d = ui.draft; if (!d.colors.length) return toast('Pick at least one colour.'); if (!d.goodFor.length) return toast('Pick at least one kind of outing.');
     const row = { id: d.id, name: d.name.trim() || `${COLOUR[d.colors[0]] || d.colors[0]} ${TYPE_ONE[d.type].toLowerCase()}`.replace(/^./, c => c.toUpperCase()), type: d.type, colors: d.colors, patterned: d.patterned, goodFor: E.OUTINGS.filter(o => d.goodFor.includes(o)), hidden: !!d.hidden, note: d.note.trim(), cut: !!d.isCut, img: d.img, added: d.added || Date.now() };

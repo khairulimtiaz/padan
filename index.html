@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#f7d560">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,7 +19,8 @@
 <main id="view" tabindex="-1"></main>
 <nav id="tabs" hidden aria-label="Main">
   <button data-act="tab" data-tab="today">Today</button>
-  <button data-act="tab" data-tab="style">Style an item</button>
+  <button data-act="tab" data-tab="style">Style</button>
+  <button data-act="tab" data-tab="liked">Liked</button>
   <button data-act="tab" data-tab="wardrobe">Wardrobe</button>
 </nav>
 <dialog id="sheet"></dialog>

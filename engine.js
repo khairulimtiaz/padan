@@ -6,12 +6,16 @@ const OUTINGS = ['casual', 'dinner', 'formal'];
 const LOOK_DAYS = 14;    // the same look stays away for two weeks
 const GARMENT_DAYS = 3;  // the same top or dress stays away for three days
 const NEUTRAL = new Set(['black', 'white', 'cream', 'grey', 'beige', 'brown', 'navy', 'denim']);
-const GROUP = { lightblue: 'blue', maroon: 'red', denim: 'navy' };
+const GROUP = { lightblue: 'blue', maroon: 'red', denim: 'navy', butter: 'yellow' };
 const group = c => GROUP[c] || c;
 const CLASH = new Set(['pink|red', 'orange|pink', 'green|red', 'green|purple', 'orange|purple']);
 
 // Starting opinions, before she has told the app anything. Learning moves them.
-const PRIOR = { 'r:manycolours': -0.9, 'r:pattern2': -0.7, 'r:pattern3': -1.6, 'r:match': 0.7, 'r:calm': 0.4, 'r:denim2': -0.5, 'r:clash': -0.4 };
+const PRIOR = { 'r:manycolours': -0.9, 'r:pattern2': -0.7, 'r:pattern3': -1.6, 'r:calm': 0.4, 'r:denim2': -0.5, 'r:clash': -0.4,
+  // Tudung against each garment. The top matters most because they sit side by side.
+  'r:top-echo': 1.0, 'r:top-clash': -1.6, 'r:top-busy': -1.3, 'r:bottom-echo': 0.4, 'r:bottom-clash': -0.6, 'r:outer-echo': 0.4, 'r:outer-clash': -0.7 };
+// Colours that sit comfortably together without being the same.
+const NEAR = new Set(['blue|purple', 'orange|yellow', 'orange|red', 'pink|purple', 'pink|red']);
 
 const pairKey = (a, b) => a < b ? a + '|' + b : b + '|' + a;
 const dayNumber = s => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d) / 864e5; };
@@ -41,8 +45,14 @@ function features(items) {
   if (patterns === 2) f.push('r:pattern2');
   if (patterns >= 3) f.push('r:pattern3');
   if (tudung) {
-    const t = new Set((tudung.colors || []).map(group));
-    if (garments.some(g => t.has(group(colour(g))))) f.push('r:match');
+    const own = (tudung.colors || []).map(group), t = new Set(own), bold = own.filter(c => !NEUTRAL.has(c));
+    if (tudung.patterned && garments.some(g => g.patterned && (g.type === 'top' || g.type === 'dress'))) f.push('r:top-busy');
+    for (const g of garments) {
+      const c = group(colour(g)), part = g.type === 'dress' ? 'top' : g.type;
+      if (t.has(c)) f.push('r:' + part + '-echo');
+      else if (colour(g) === 'butter' && own.some(o => o === 'cream' || o === 'beige' || o === 'brown')) continue; // pale yellow sits easily with warm neutrals
+      else if (!NEUTRAL.has(c) && bold.length && !bold.some(b => NEAR.has(pairKey(b, c)))) f.push('r:' + part + '-clash');
+          }
     if (tudung.patterned && !garments.some(g => g.patterned)) f.push('r:calm');
   }
   if (garments.filter(g => colour(g) === 'denim').length >= 2) f.push('r:denim2');
@@ -134,7 +144,9 @@ function suggest(o) {
     }
     return best;
   };
-  let cand = cores.map(its => { const level = repeatLevel(its); return { its, key: lookKey(its), level, s: score(model, its) + rand() * 0.35 - level * 50 }; });
+  // With only patterned tudung to choose from, a patterned top cannot help being busy, so do not bury it.
+  const plain = pool('tudung').some(t => !t.patterned), ease = its => !plain && its.some(i => i.patterned && (i.type === 'top' || i.type === 'dress')) ? 1.5 : 0;
+  let cand = cores.map(its => { const level = repeatLevel(its); return { its, key: lookKey(its), level, s: score(model, its) + ease(its) + rand() * 0.35 - level * 50 }; });
   res.total = cand.length;
   let left = cand.filter(c => !shown.has(c.key));
   if (left.length < Math.min(count, cand.length)) { if (shown.size) res.looped = true; left = cand; }
@@ -152,9 +164,20 @@ function suggest(o) {
   let untried = left.filter(c => c.level === 0 && !wornMain.has(mainKey(c.its)));
   // Once every top-and-bottom pair has been worn, a tudung she has not tried with them counts as new.
   if (!untried.length) untried = left.filter(c => c.level === 0 && !lookAge.has(c.key));
+  // New should not mean mismatched: leave out clashing tudung and top while there are others to offer.
+  const kind = untried.filter(c => { const f = features(c.its); return !f.includes('r:top-clash') && !(plain && f.includes('r:top-busy')); });
+  if (kind.length >= 3) untried = kind;
   const half = untried.slice(0, Math.max(3, Math.ceil(untried.length / 2))).map(c => Object.assign({}, c, { s: rand() * 2 }));
   if (picks.length < count) take(half, true) || take(left, false);
   return res;
+}
+
+/* Every tudung that can go with these clothes, best match first. */
+function tudungsFor(o) {
+  const { items, bans, model, ids, outing = 'any' } = o, banned = new Set(bans.map(b => pairKey(b.a, b.b)));
+  const rest = ids.map(id => items.find(i => i.id === id)).filter(i => i && i.type !== 'tudung');
+  return items.filter(t => t.type === 'tudung' && !t.hidden && fits(t, outing) && !rest.some(r => banned.has(pairKey(r.id, t.id))) && (outing !== 'any' || shareOuting([t, ...rest])))
+    .map(t => ({ t, s: score(model, order([t, ...rest])) })).sort((a, b) => b.s - a.s).map(x => x.t);
 }
 
 /* Next outfit for the taste swipes: one that shows pieces and pairs she has rated least. */
@@ -178,6 +201,12 @@ function nextSwipe(o) {
   return best;
 }
 
+/* A photo update: new pictures for items she already has. Names and colours change only where she has not edited them. */
+function applyPatch(mine, items) {
+  const same = (a, b) => a.name === b.name && a.colors.join() === b.colors.join();
+  return mine.filter(m => items.some(i => i.id === m.id)).map(m => { const n = items.find(i => i.id === m.id), keep = !n.was || !same(m, n.was); return Object.assign({}, m, { img: n.img, cut: n.cut }, keep ? {} : { name: n.name, colors: n.colors }); });
+}
+
 /* Checks a wardrobe or backup file. Throws a message a person can read. */
 function readBackup(text) {
   let d; try { d = JSON.parse(text); } catch (e) { throw new Error('That file is not a Padan wardrobe file.'); }
@@ -187,13 +216,13 @@ function readBackup(text) {
   const items = d.items.map(i => {
     if (!i || typeof i.id !== 'string' || ids.has(i.id) || !TYPES.includes(i.type) || typeof i.img !== 'string' || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(i.img)) throw new Error('That file is damaged, so nothing was changed.');
     ids.add(i.id);
-    return { id: i.id, name: String(i.name || 'Item').slice(0, 60), type: i.type, colors: (Array.isArray(i.colors) ? i.colors : []).map(String).slice(0, 3), patterned: !!i.patterned, goodFor: OUTINGS.filter(o => (i.goodFor || []).includes(o)), hidden: !!i.hidden, note: String(i.note || '').slice(0, 80), cut: !!i.cut, img: i.img, added: Number(i.added) || 0 };
+    return { id: i.id, name: String(i.name || 'Item').slice(0, 60), type: i.type, colors: (Array.isArray(i.colors) ? i.colors : []).map(String).slice(0, 4), patterned: !!i.patterned, goodFor: OUTINGS.filter(o => (i.goodFor || []).includes(o)), hidden: !!i.hidden, note: String(i.note || '').slice(0, 80), cut: !!i.cut, img: i.img, added: Number(i.added) || 0, was: i.was && typeof i.was.name === 'string' && Array.isArray(i.was.colors) ? { name: i.was.name, colors: i.was.colors.map(String) } : undefined };
   });
   const events = (Array.isArray(d.events) ? d.events : []).filter(e => e && typeof e.id === 'string' && ['wear', 'like', 'dislike'].includes(e.kind) && Array.isArray(e.ids) && /^\d{4}-\d\d-\d\d$/.test(e.date)).map(e => ({ id: e.id, kind: e.kind, ids: e.ids.map(String), outing: OUTINGS.includes(e.outing) ? e.outing : 'any', date: e.date, t: Number(e.t) || 0 }));
   const bans = (Array.isArray(d.bans) ? d.bans : []).filter(b => b && typeof b.a === 'string' && typeof b.b === 'string').map(b => ({ id: pairKey(b.a, b.b), a: b.a, b: b.b }));
-  return { items, events, bans };
+  return { items, events, bans, patch: d.patch === true };
 }
 
-const api = { TYPES, OUTINGS, LOOK_DAYS, GARMENT_DAYS, NEUTRAL, pairKey, daysBetween, dateString, rng, order, lookKey, mainKey, features, train, score, suggest, nextSwipe, missing, readBackup };
+const api = { TYPES, OUTINGS, LOOK_DAYS, GARMENT_DAYS, NEUTRAL, pairKey, daysBetween, dateString, rng, order, lookKey, mainKey, features, train, score, suggest, nextSwipe, missing, readBackup, tudungsFor, applyPatch };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);

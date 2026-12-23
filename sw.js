@@ -1,10 +1,12 @@
 /* Lets the app open without internet. Online, it always fetches the newest version first. */
-const CACHE = 'padan-1';
+const CACHE = 'padan-2';
 const FILES = ['./', 'index.html', 'style.css', 'engine.js', 'store.js', 'photo.js', 'app.js', 'manifest.webmanifest', 'fonts/gabarito.woff2', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
-self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('padan-') && n !== CACHE).map(n => caches.delete(n)))).then(() => self.clients.claim())));
+self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('padan-') && n !== CACHE && n !== 'padan-cutter-1').map(n => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  // The cutter is large and never changes, so keep the first copy.
+  if (e.request.url.includes('/vendor/')) return e.respondWith(caches.open('padan-cutter-1').then(async c => await c.match(e.request) || fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; })));
   e.respondWith((async () => {
     const cache = await caches.open(CACHE), saved = () => cache.match(e.request, { ignoreSearch: true });
     const net = fetch(e.request, { cache: 'no-cache' }).then(r => { if (r.ok) cache.put(e.request, r.clone()); return r; });
