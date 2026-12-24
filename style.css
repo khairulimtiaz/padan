@@ -113,6 +113,7 @@ dialog::backdrop{background:#4b142499}
 fieldset{border:0;margin:0;padding:0;display:grid;gap:8px}
 input[type=text]{width:100%;font-size:17px;font-weight:650;height:50px;border:2px solid var(--blush);border-radius:18px;padding:0 15px;background:#fff}
 input::placeholder{color:#8d5a69;font-weight:500}
+.look{font:750 14px Nunito,sans-serif;background:var(--butter-deep);border-radius:12px;padding:3px 9px;margin-inline-start:6px;white-space:nowrap}
 .sw{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
 .sw button{padding:5px 0;font-size:13px;display:grid;justify-items:center;gap:4px;border-radius:16px;line-height:1.1;align-content:start}
 .sw i{width:32px;height:32px;border-radius:50%;border:2px solid #4b142433;display:grid;place-items:center;font:600 15px/1 DynaPuff;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000}

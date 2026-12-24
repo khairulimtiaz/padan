@@ -44,7 +44,10 @@ const Photo = (() => {
   function biggest(on, w, h) {
     const lab = new Int32Array(w * h), st = []; let best = 0, most = 0, n = 0;
     for (let s = 0; s < w * h; s++) if (on[s] && !lab[s]) { n++; let k = 0; lab[s] = n; st.push(s); while (st.length) { const i = st.pop(), q = i % w; k++; for (const j of [q ? i - 1 : -1, q < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < w * h && on[j] && !lab[j]) { lab[j] = n; st.push(j); } } if (k > most) { most = k; best = n; } }
-    return { part: lab.map(v => v === best && best ? 1 : 0), size: most };
+    // A second piece nearly as big is the other shoe, so keep it too.
+    const size = new Map(); for (const v of lab) if (v) size.set(v, (size.get(v) || 0) + 1);
+    const twin = [...size].filter(([v, k]) => v !== best && k > most * 0.6).sort((a, b) => b[1] - a[1])[0], two = twin ? twin[0] : -1;
+    return { part: lab.map(v => (v === best && best) || v === two ? 1 : 0), size: most };
   }
 
   /* ---------- cutting out ---------- */
@@ -145,6 +148,70 @@ const Photo = (() => {
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const o = y * W + x; if (!alpha[o]) continue; const u = Math.min(w - 1.001, Math.max(0, (x + 0.5) / k - 0.5)), v = Math.min(h - 1.001, Math.max(0, (y + 0.5) / k - 0.5)), i = u | 0, j = v | 0, a = u - i, b = v - j; for (let c = 0; c < 3; c++) { const G = grid[c], g = (G[j * w + i] * (1 - a) + G[j * w + i + 1] * a) * (1 - b) + (G[(j + 1) * w + i] * (1 - a) + G[(j + 1) * w + i + 1] * a) * b; d[o * 4 + c] = ENC[Math.min(4096, LIN[d[o * 4 + c]] * Math.exp(g) * 4096 | 0)]; } }
   }
 
+  /* ---------- a first guess at what it is, from the outline ---------- */
+  const spin = m => { const on = new Uint8Array(m.on.length); for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) on[x * m.h + (m.h - 1 - y)] = m.on[y * m.w + x]; return { on, w: m.h, h: m.w }; };
+  function outline(m) { // row by row: how many separate stretches of cloth, and how wide
+    const { on, w, h } = m; let a = w, b = -1, t = h, u = -1; for (let i = 0; i < on.length; i++) if (on[i]) { const x = i % w, y = i / w | 0; if (x < a) a = x; if (x > b) b = x; if (y < t) t = y; if (y > u) u = y; }
+    const W = b - a + 1, H = u - t + 1, rows = []; let area = 0, gap = 0;
+    // Gaps that open downwards: under the arms, or between the legs.
+    const below = new Int32Array(w).fill(-1), above = new Int32Array(w).fill(h); for (let y = t; y <= u; y++) for (let x = a; x <= b; x++) if (on[y * w + x]) { if (above[x] === h) above[x] = y; below[x] = y; }
+    for (let y = t; y <= u; y++) { const runs = []; let s = -1; for (let x = a; x <= b + 1; x++) { const v = x <= b && on[y * w + x]; if (v && s < 0) s = x; if (!v && s >= 0) { if (x - s > W * 0.025) runs.push([s, x]); s = -1; } } for (const r of runs) area += r[1] - r[0]; if (runs.length > 1) for (let x = runs[0][1]; x < runs[runs.length - 1][0]; x++) if (!on[y * w + x] && above[x] < y && below[x] < y) gap++; rows.push(runs); }
+    return { W, H, rows, area, gap: gap / Math.max(1, area) };
+  }
+  function shape(mask) {
+    const turns = [mask]; for (let i = 0; i < 3; i++) turns.push(spin(turns[i])); const L = turns.map(outline);
+    // Two separate, similar blobs: a pair of shoes.
+    const { w, h, on } = mask, first = biggest(on, w, h).part, f = biggest(on.map((v, i) => v), w, h); let all = 0; for (const v of on) all += v; if (f.size < all * 0.72) return { type: 'shoes', turn: 0, sure: true };
+    let k = 0; for (let i = 1; i < 4; i++) if (L[i].gap > L[k].gap) k = i;
+    const o = L[k], n = o.rows.length, share = c => o.rows.filter(r => r.length === c).length / n;
+    if (o.gap > 0.035 && o.area / (o.W * o.H) < 0.74) { // a nearly solid rectangle with gaps is just fringe or creases
+      const three = o.rows.filter(r => r.length >= 3).length / n, two = share(2);
+      if (three > 0.12 || (three > 0.04 && o.W > o.H * 1.05)) { // two sleeves with a body between them
+        const mid = o.rows.slice(n * 0.35 | 0, n * 0.9 | 0).map(r => Math.max(0, ...r.map(q => q[1] - q[0]))).sort((x, y) => x - y), body = mid[mid.length >> 1] || 1;
+        return { type: o.H > body * 2.9 ? 'dress' : 'top', turn: k, sure: o.H <= body * 1.9, sleeve: three > 0.22 ? 'long' : 'short' };
+      }
+      if (two > 0.3) return { type: 'bottom', cut: 'trousers', turn: k, sure: true };
+      return { type: 'top', turn: k, sure: false };
+    }
+    // Wide legs can touch, leaving only a slim split between two halves of about the same width.
+    for (let i = 0; i < 4; i++) { const r = L[i].rows, low = r.slice(r.length * 0.45 | 0), split = low.filter(q => q.length === 2 && Math.min(q[0][1] - q[0][0], q[1][1] - q[1][0]) > 0.55 * Math.max(q[0][1] - q[0][0], q[1][1] - q[1][0])).length / low.length; if (split > 0.5 && r.slice(0, r.length * 0.25 | 0).filter(q => q.length > 1 && q[1][0] - q[0][1] > L[i].W * 0.02).length < r.length * 0.05) return { type: 'bottom', cut: 'trousers', turn: i, sure: true }; }
+    // No gaps: a skirt flares, a folded tudung does not.
+    const end = l => { const wide = r => r.length ? r[r.length - 1][1] - r[0][0] : 0, q = (a, b) => { const v = l.rows.slice(a * l.rows.length | 0, b * l.rows.length | 0).map(wide).sort((x, y) => x - y); return v[v.length >> 1] || 1; }; return q(0.82, 0.95) / q(0.05, 0.18); };
+    let g = 0, best = 0; L.forEach((l, i) => { const e = end(l) * (l.H >= l.W * 0.6 ? 1 : 0.7); if (e > best) { best = e; g = i; } });
+    if (best > 1.45) return { type: L[g].H > L[g].W * 2.2 ? 'dress' : 'bottom', cut: 'skirt', turn: g, sure: best > 1.7 };
+    return { type: 'tudung', turn: L[0].H >= L[0].W ? 0 : 1, sure: best < 1.3 };
+  }
+  // Name a colour the way a person would: by hue first, so a dusty pink is not called grey.
+  function called([l, a, b]) {
+    const c = Math.hypot(a, b), h = (Math.atan2(b, a) * 180 / Math.PI + 360) % 360, blue = h > 225 && h < 312;
+    if (l < 9) return 'black';
+    if (l < 16) return blue && c > 8 ? 'navy' : c > 3.5 && h > 10 && h < 100 ? 'brown' : 'black';
+    if (l < 30) return blue ? c > 5 ? 'navy' : 'black' : c < 4 ? 'black' : h < 25 || h > 330 ? 'maroon' : h < 100 ? 'brown' : h < 225 ? 'green' : 'purple';
+    if (c < (l > 84 ? 4.5 : 5.5)) return l > 86 ? 'white' : 'grey';
+    if (blue) return l > 62 ? 'lightblue' : c > 32 ? 'blue' : 'denim';
+    if (h >= 312 && h < 345) return l > 62 && c < 40 ? 'pink' : 'purple';
+    if (h >= 345 || h < 42) return l > 52 && c < 46 ? 'pink' : c > 46 ? h > 38 ? 'orange' : 'red' : h > 32 ? 'brown' : 'maroon';
+    if (h < 112) return l > 84 ? c > 15 && h > 80 ? 'butter' : c < 7 ? 'white' : 'cream' : c > 44 ? h < 68 ? 'orange' : 'yellow' : l > 68 && c > 21 && h > 82 ? 'butter' : l > 76 && c < 17 ? 'cream' : l > 56 ? 'beige' : 'brown';
+    return 'green';
+  }
+  // The colours that cover most of it, and whether they are mixed finely enough to be a pattern.
+  function cloth(c) {
+    const s = shrink(c, 150), w = s.width, h = s.height, d = pixels(s).data, L = new Array(w * h), votes = {}; let n = 0;
+    for (let i = 0; i < w * h; i++) if (d[i * 4 + 3] > 230) L[i] = lab(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]);
+    let rough = 0, k = 0; for (let y = 3; y < h - 3; y++) for (let x = 3; x < w - 3; x++) { const i = y * w + x, a = L[i], b = L[i + 3], e = L[i + 3 * w]; if (!a) continue; const v = called(a); votes[v] = (votes[v] || 0) + 1; n++; if (b && e) { k++; rough += Math.abs(a[0] - b[0]) + Math.abs(a[0] - e[0]); } }
+    const share = Object.keys(votes).sort((a, b) => votes[b] - votes[a]).map(x => [x, votes[x] / (n || 1)]); return { share, rough: rough / (2 * k || 1) };
+  }
+  const NOUN = { tudung: 'tudung', top: 'top', dress: 'dress', outer: 'jacket', shoes: 'shoes' };
+  /* Everything the form needs, guessed from the photo. She checks it; `unsure` says where to look twice. */
+  function describe(src, mask, already) {
+    let m = mask; if (already) { const s = shrink(src, GRID), d = pixels(s).data, on = new Uint8Array(s.width * s.height); for (let i = 0; i < on.length; i++) on[i] = d[i * 4 + 3] > 128 ? 1 : 0; m = { on, w: s.width, h: s.height }; }
+    const f = shape(m), look = p => cloth(finish(src, { mask, already, light: true, patterned: p }).canvas), first = look(true), patterned = first.rough > (f.type === 'tudung' ? 3.5 : 4.8), c = patterned ? first : look(false);
+    const colors = c.share.filter(([, v], i) => !i || v > (patterned ? 0.13 : 0.24)).slice(0, patterned ? 4 : 2).map(x => x[0]), unsure = [];
+    if (f.type === 'top' || f.type === 'dress' || !f.sure) unsure.push('type'); if (patterned || !c.share.length || c.share[0][1] < 0.6) unsure.push('colour');
+    return { type: f.type, cutName: f.cut || '', sleeve: f.sleeve || '', turn: f.turn, patterned, colors: colors.length ? colors : ['grey'], unsure, rough: c.rough };
+  }
+  const title = (d, word) => { const t = `${word(d.colors[0])}${d.patterned ? ' patterned' : ''} ${d.type === 'bottom' ? d.cutName || 'bottoms' : NOUN[d.type]}`; return t[0].toUpperCase() + t.slice(1); };
+
   /* The finished picture. o: {mask (or null), light, patterned, already} */
   function finish(src, o) {
     const W = src.width, H = src.height, c = canvas(W, H), im = pixels(src); let alpha;
@@ -160,5 +227,5 @@ const Photo = (() => {
     if (e < 0) return c; const o = canvas(e - a + 1, f - b + 1); ctx(o).drawImage(c, -a, -b); return o;
   }
   function toData(c, cut) { c = shrink(cut ? trim(c) : c, 760); if (!cut) return c.toDataURL('image/jpeg', 0.85); const u = c.toDataURL('image/webp', 0.86); return u.startsWith('data:image/webp') ? u : c.toDataURL('image/png'); }
-  return { PALETTE, read, hasHoles, rotate, findItem, tap, finish, toData, mainColour, loadModel };
+  return { PALETTE, read, hasHoles, rotate, findItem, tap, finish, toData, mainColour, loadModel, describe, title, spin };
 })();
