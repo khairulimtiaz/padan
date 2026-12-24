@@ -210,6 +210,40 @@ const Photo = (() => {
     if (f.type === 'top' || f.type === 'dress' || !f.sure) unsure.push('type'); if (patterned || !c.share.length || c.share[0][1] < 0.6) unsure.push('colour');
     return { type: f.type, cutName: f.cut || '', sleeve: f.sleeve || '', turn: f.turn, patterned, colors: colors.length ? colors : ['grey'], unsure, rough: c.rough };
   }
+  /* A shade picked off the photo: the middle value of a small patch, so one stray thread doesn't decide it. */
+  function sample(c, u, v) {
+    const r = Math.max(2, Math.round(Math.max(c.width, c.height) * 0.012)), x = Math.round(u * c.width), y = Math.round(v * c.height), a = Math.max(0, x - r), b = Math.max(0, y - r), w = Math.min(c.width, x + r + 1) - a, h = Math.min(c.height, y + r + 1) - b;
+    return w > 0 && h > 0 ? middle(ctx(c).getImageData(a, b, w, h).data) : null;
+  }
+  function middle(d) { const p = [[], [], []]; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) for (let k = 0; k < 3; k++) p[k].push(d[i + k]); return p[0].length < 4 ? null : '#' + p.map(l => l.sort((a, b) => a - b)[l.length >> 1].toString(16).padStart(2, '0')).join(''); }
+  const overall = c => middle(pixels(shrink(c, 120)).data);
+  const nearest = hex => called(lab(...[1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16))));
+
+  /* ---------- what it is, from a small picture model in its own worker ---------- */
+  const WORDS = [['tudung', 4], ['top', 7], ['outer', 6], ['bottom', 4], ['dress', 2], ['shoes', 4]], CUT = ['jeans', 'trousers', 'skirt', 'skirt'], FLAG = 'padan-kind';
+  // If the phone ever closes the app while the model is working, it is not tried a third time.
+  const strikes = { get: () => { try { return +localStorage.getItem(FLAG) || 0; } catch (e) { return 0; } }, set: n => { try { n ? localStorage.setItem(FLAG, n) : localStorage.removeItem(FLAG); } catch (e) { /* private mode */ } } };
+  let worker = null, waiting = new Map(), asked = 0, rest, before = null;
+  function stop() { if (worker) worker.terminate(); worker = null; for (const w of waiting.values()) w.no(new Error('stopped')); waiting.clear(); }
+  const calm = () => { if (before !== null) { strikes.set(before); before = null; } };
+  const risky = () => { if (before === null) { before = strikes.get(); strikes.set(before + 1); } };
+  addEventListener('pagehide', calm); // closing the app herself is not a crash
+  function small(src) { // the whole photo, squared up on white
+    const N = 224, s = Math.round(Math.max(src.width, src.height) * 1.08), c = canvas(N, N), x = ctx(c), k = N / s, M = [0.48145466, 0.4578275, 0.40821073], D = [0.26862954, 0.26130258, 0.27577711], out = new Float32Array(3 * N * N);
+    x.fillStyle = '#fff'; x.fillRect(0, 0, N, N); x.imageSmoothingQuality = 'high'; x.drawImage(src, (N - src.width * k) / 2, (N - src.height * k) / 2, src.width * k, src.height * k);
+    const d = pixels(c).data; for (let i = 0; i < N * N; i++) for (let q = 0; q < 3; q++) out[q * N * N + i] = (d[i * 4 + q] / 255 - M[q]) / D[q]; return out;
+  }
+  async function kind(src) {
+    if (typeof Worker === 'undefined' || strikes.get() >= 2) throw new Error('not on this phone');
+    if (!worker) {
+      worker = new Worker('kind.js?v=8', { type: 'module' }); worker.onerror = () => { calm(); stop(); };
+      worker.onmessage = e => { const m = e.data; if (m.fetched) return risky(); const w = waiting.get(m.id); waiting.delete(m.id); if (!waiting.size) calm(); if (m.error) { stop(); if (w) w.no(new Error(m.error)); } else if (w) { strikes.set(0); w.yes(m.scores); } };
+    }
+    clearTimeout(rest); const id = ++asked, x = small(src), s = await new Promise((yes, no) => { waiting.set(id, { yes, no }); worker.postMessage({ id, x }, [x.buffer]); });
+    rest = setTimeout(() => { if (!waiting.size) stop(); }, 90000); // give the memory back
+    let at = 0; const best = WORDS.map(([type, n]) => { const l = s.slice(at, at + n), v = Math.max(...l); at += n; return { type, v, cutName: type === 'bottom' ? CUT[l.indexOf(v)] : '' }; }).sort((a, b) => b.v - a.v);
+    return { type: best[0].type, cutName: best[0].cutName, sure: best[0].v - best[1].v > 0.02, gap: best[0].v - best[1].v };
+  }
   const title = (d, word) => { const t = `${word(d.colors[0])}${d.patterned ? ' patterned' : ''} ${d.type === 'bottom' ? d.cutName || 'bottoms' : NOUN[d.type]}`; return t[0].toUpperCase() + t.slice(1); };
 
   /* The finished picture. o: {mask (or null), light, patterned, already} */
@@ -227,5 +261,5 @@ const Photo = (() => {
     if (e < 0) return c; const o = canvas(e - a + 1, f - b + 1); ctx(o).drawImage(c, -a, -b); return o;
   }
   function toData(c, cut) { c = shrink(cut ? trim(c) : c, 760); if (!cut) return c.toDataURL('image/jpeg', 0.85); const u = c.toDataURL('image/webp', 0.86); return u.startsWith('data:image/webp') ? u : c.toDataURL('image/png'); }
-  return { PALETTE, read, hasHoles, rotate, findItem, tap, finish, toData, mainColour, loadModel, describe, title, spin };
+  return { PALETTE, read, hasHoles, rotate, findItem, tap, finish, toData, mainColour, loadModel, describe, title, spin, sample, overall, nearest, kind };
 })();

@@ -8,6 +8,8 @@ const TYPE_MANY = { tudung: 'Tudung', top: 'Tops', bottom: 'Bottoms', dress: 'Dr
 const OUTING = { casual: 'Casual', dinner: 'Dinner or date', formal: 'Formal' };
 const COLOUR = { lightblue: 'light blue', butter: 'butter yellow' };
 const GOAL = 30;
+const word = c => { const o = E.ownColour(c); return o ? o.name : COLOUR[c] || c; };
+const hue = c => { const o = E.ownColour(c); return o ? o.hex : Photo.PALETTE[c] || '#999'; };
 
 const S = { items: [], events: [], bans: [], meta: {}, model: null };
 const ui = { tab: 'today', outing: 'casual', jacket: true, again: false, anchor: null, styleOuting: 'any', styleSets: {}, swipe: null, swipeLog: [], draft: null, pair: null, seed: Date.now() % 1e9, likedFor: 'all', open: null, seg: 'liked', month: null, trip: null, buy: false, votes: null };
@@ -16,7 +18,7 @@ const urls = new Map();
 /* ---------- data ---------- */
 const item = id => S.items.find(i => i.id === id);
 function picture(i) {
-  if (i.virtual) return shape(i.type, i.colors[0] ? Photo.PALETTE[i.colors[0]] : '#fde8ec');
+  if (i.virtual) return shape(i.type, i.colors[0] ? hue(i.colors[0]) : '#fde8ec');
   const have = urls.get(i.id); if (have && have.src === i.img) return have.url;
   if (have) URL.revokeObjectURL(have.url);
   const [head, body] = i.img.split(','), raw = atob(body), bytes = new Uint8Array(raw.length); for (let k = 0; k < raw.length; k++) bytes[k] = raw.charCodeAt(k);
@@ -178,7 +180,7 @@ function diaryPart() {
   const count = {}, tint = {}; for (const e of all) for (const id of e.ids) { const i = item(id); if (!i) continue; count[id] = (count[id] || 0) + 1; if (i.type !== 'shoes') tint[i.colors[0]] = (tint[i.colors[0]] || 0) + 1; }
   const top = Object.keys(count).sort((a, b) => count[b] - count[a]).slice(0, 3), hues = Object.keys(tint).sort((a, b) => tint[b] - tint[a]).slice(0, 5);
   return `<div class="panel cal"><div class="row between"><button class="turn" data-act="month" data-v="-1" aria-label="Earlier month" ${m <= oldest ? 'disabled' : ''}>‹</button><h2>${new Date(Y, M - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</h2><button class="turn" data-act="month" data-v="1" aria-label="Later month" ${m >= now.slice(0, 7) ? 'disabled' : ''}>›</button></div><div class="week" aria-hidden="true">${'MTWTFSS'.split('').map(x => `<span>${x}</span>`).join('')}</div><div class="days">${cells}</div></div>
-  ${all.length >= 5 ? `<div class="panel"><h2>Most worn</h2><div class="grid">${top.map(id => `<div class="most"><span class="pic">${img(item(id))}</span><b>${count[id]} times</b></div>`).join('')}</div><div class="hues"><span>Your colours</span>${hues.map(c => `<i style="background:${Photo.PALETTE[c] || '#999'}" title="${COLOUR[c] || c}"></i>`).join('')}</div></div>` : ''}`;
+  ${all.length >= 5 ? `<div class="panel"><h2>Most worn</h2><div class="grid">${top.map(id => `<div class="most"><span class="pic">${img(item(id))}</span><b>${count[id]} times</b></div>`).join('')}</div><div class="hues"><span>Your colours</span>${hues.map(c => `<i style="background:${hue(c)}" title="${esc(word(c))}"></i>`).join('')}</div></div>` : ''}`;
 }
 async function daySheet(date) {
   const l = wears().filter(e => e.date === date).sort((a, b) => a.t - b.t); if (!l.length) return closeSheet(); ui.day = date;
@@ -315,9 +317,9 @@ function itemSheet() {
   <button class="link" data-act="add2">${d.isNew ? 'Use a different photo' : 'Change photo'}</button>
   ${d.auto ? '<p class="note">Filled in from your photo. Have a quick look, then save.</p>' : ''}
   <label class="field"><span>Name</span><input type="text" id="dName" maxlength="60" value="${esc(d.name)}" placeholder="Like “Black pleated skirt”" autocomplete="off"></label>
-  <fieldset><legend>Type${look('type')}</legend>${toggles(Object.entries(TYPE_ONE), k => d.type === k, 'dType')}${d.auto && d.type === 'top' && d.unsure.includes('type') ? '<p class="small soft">Tops and jackets look alike in a photo, so change it if this is a jacket.</p>' : ''}</fieldset>
+  <fieldset><legend>Type${d.looking ? ' <em class="look">Checking…</em>' : look('type')}</legend>${toggles(Object.entries(TYPE_ONE), k => d.type === k, 'dType')}${d.auto && !d.looking && d.type === 'top' && d.unsure.includes('type') ? '<p class="small soft">Tops and jackets look alike in a photo, so change it if this is a jacket.</p>' : ''}</fieldset>
   ${d.type === 'top' || d.type === 'dress' ? `<fieldset><legend>Sleeves</legend>${toggles([['long', 'Long'], ['short', 'Short'], ['none', 'Sleeveless']], k => E.sleeveOf(d) === k, 'dSleeve')}${E.sleeveOf(d) === 'none' ? '<p class="small soft">Outfits with this will always include a jacket.</p>' : ''}</fieldset>` : ''}
-  <fieldset><legend>Colours, main one first (up to 4)${look('colour')}</legend><div class="sw">${Object.entries(Photo.PALETTE).map(([k, c]) => { const n = d.colors.indexOf(k); return `<button data-act="dColour" data-v="${k}" aria-pressed="${n >= 0}"><i style="background:${c}">${n >= 0 ? n + 1 : ''}</i>${COLOUR[k] || k}</button>`; }).join('')}</div></fieldset>
+  <fieldset><legend>Colours, main one first (up to 4)${look('colour')}</legend><div class="sw">${[...Object.keys(Photo.PALETTE), ...myColours(d)].map(k => { const n = d.colors.indexOf(k); return `<button data-act="dColour" data-v="${esc(k)}" aria-pressed="${n >= 0}"><i style="background:${hue(k)}">${n >= 0 ? n + 1 : ''}</i>${esc(word(k))}</button>`; }).join('')}<button data-act="newColour"><i class="plus">+</i>New colour</button></div>${d.colors.filter(E.ownColour).map(k => `<button class="link" data-act="editColour" data-v="${esc(k)}">Edit “${esc(word(k))}”</button>`).join('')}</fieldset>
   <fieldset><legend>Pattern</legend>${toggles([['0', 'Plain'], ['1', 'Patterned']], k => d.patterned === (k === '1'), 'dPattern')}</fieldset>
   <fieldset><legend>Good for</legend>${toggles(Object.entries(OUTING), k => d.goodFor.includes(k), 'dFor')}</fieldset>
   <fieldset><legend>Weather</legend><div class="chips">${d.type === 'outer' ? `<button class="chip" data-act="dWarm" aria-pressed="${E.isWarm(d)}">Warm</button>` : ''}<button class="chip" data-act="dDry" aria-pressed="${E.keepDry(d)}">Keep out of the rain</button></div></fieldset>
@@ -326,7 +328,23 @@ function itemSheet() {
   ${d.isNew ? '' : `<div class="row between"><button class="link" data-act="hide">${d.hidden ? 'Use it again' : 'Hide from outfits'}</button><button class="link" style="color:var(--cherry)" data-act="askDelete">Delete</button></div>`}`);
   sheet.scrollTop = y;
 }
-const word = c => COLOUR[c] || c;
+// Colours she has made: any still used by a piece, plus those made while filling in this form.
+const myColours = d => [...new Set([...S.items.flatMap(i => i.colors), ...d.colors, ...(d.made || [])].filter(E.ownColour))].sort((a, b) => word(a).localeCompare(word(b)));
+function colourSheet() {
+  const d = ui.draft, m = d.mix, names = Object.keys(Photo.PALETTE);
+  openSheet(`<h2>${m.old ? 'Edit colour' : 'New colour'}</h2><p>Tap the colour on your photo${m.old ? '' : ', then give it a name'}.</p><div class="preview tapper mixer"><canvas id="mixer" role="img" aria-label="Your photo"></canvas></div>
+  <div class="mix"><label><input type="color" id="mixHex" value="${m.hex}"><span>Adjust the shade</span></label></div>
+  <label class="field"><span>Name</span><input type="text" id="mixName" maxlength="24" value="${esc(m.name)}" placeholder="Like “Sage” or “Dusty rose”" autocomplete="off"></label>
+  <label class="field"><span>Closest everyday colour</span><select id="mixLike">${names.map(k => `<option value="${k}" ${k === m.like ? 'selected' : ''}>${word(k)[0].toUpperCase() + word(k).slice(1)}</option>`).join('')}</select></label><p class="small soft">Padan matches it with other clothes as if it were this colour.</p>
+  <button class="btn wide" data-act="saveColour">${m.old ? 'Save colour' : 'Add colour'}</button><button class="btn alt wide" data-act="backItem">Cancel</button>`); ui.draft = d; sheet.scrollTop = 0;
+  const show = hex => { m.hex = hex; $('#mixHex').value = hex; if (!m.chose) { m.like = Photo.nearest(hex); $('#mixLike').value = m.like; } };
+  $('#mixHex').oninput = e => show(e.target.value); $('#mixLike').onchange = e => { m.like = e.target.value; m.chose = true; };
+  const im = new Image(), c = $('#mixer'); im.onload = () => {
+    c.width = im.naturalWidth; c.height = im.naturalHeight; const x = c.getContext('2d', { willReadFrequently: true }), draw = at => { x.clearRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0); if (at) { const r = Math.max(c.width, c.height) * 0.045; for (const [w, s] of [[r * 0.5, '#fff'], [r * 0.18, '#4b1424']]) { x.beginPath(); x.arc(at[0] * c.width, at[1] * c.height, r, 0, 7); x.lineWidth = w; x.strokeStyle = s; x.stroke(); } } };
+    draw(); if (!m.old && !m.hexSet) { m.hexSet = true; show(Photo.overall(c) || m.hex); }
+    c.onclick = e => { const r = c.getBoundingClientRect(), at = [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; draw(); const hex = Photo.sample(c, ...at); if (!hex) return toast('Tap on the item itself.'); show(hex); draw(at); };
+  }; im.src = d.img;
+}
 const autoName = d => d.auto && !d.touched.has('name');
 const rename = d => { if (autoName(d)) d.name = Photo.title(d, word); };
 const touch = (d, k) => { if (d.touched) { d.touched.add(k); d.unsure = d.unsure.filter(x => x !== k); } };
@@ -336,6 +354,22 @@ function prefill(d) {
   if (free('type')) { d.type = g.type; d.cutName = g.cutName; } if (free('sleeve')) d.sleeve = g.sleeve || 'long';
   if (free('pattern')) d.patterned = g.patterned; if (free('colour')) d.colors = g.colors;
   d.unsure = g.unsure.filter(free); d.turnBy = g.turn; if (free('for')) d.goodFor = usual(d.type); rename(d);
+}
+// The outline can't tell a jacket from a top, so a second look follows a moment later. She can carry on, or save, without waiting.
+function second(d) {
+  const n = d.ask = (d.ask || 0) + 1; if (!d.auto || !d.source || d.touched.has('type')) return; d.looking = true;
+  const put = k => { if (d.ask !== n) return; d.looking = false; if (k) { d.kind = k; useKind(d); } if (ui.draft === d && sheet.open) refresh(d); };
+  Photo.kind(d.source).then(put, e => { console.warn('Type check skipped:', e.message); put(null); });
+}
+function useKind(d) {
+  const k = d.kind; if (!k || d.touched.has('type')) return; d.type = k.type; d.cutName = k.cutName; d.unsure = d.unsure.filter(x => x !== 'type'); if (!k.sure) d.unsure.push('type');
+  if (!d.touched.has('for')) d.goodFor = usual(d.type); if (ui.draft === d && $('#dName') && d.touched.has('name')) d.name = $('#dName').value; rename(d);
+}
+// Redraw the form once she is not typing in it, so the keyboard never vanishes mid-word.
+function refresh(d) {
+  if (ui.draft !== d || !$('#dName')) return; const a = document.activeElement;
+  if (a && a.matches('#sheet input')) return a.addEventListener('blur', () => setTimeout(() => refresh(d), 400), { once: true });
+  const auto = autoName(d) && d.name; keepText(); if (auto) d.name = auto; itemSheet();
 }
 function usual(type) { const l = S.items.filter(i => i.type === type && !i.hidden), o = E.OUTINGS.filter(k => l.length && l.filter(i => i.goodFor.includes(k)).length >= l.length / 2); return o.length ? o : ['casual', 'dinner']; }
 function keepText() { if (ui.draft && $('#dName')) { ui.draft.name = $('#dName').value; ui.draft.note = $('#dNote').value; } }
@@ -347,12 +381,12 @@ function redoPhoto(d) {
 const paint = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));
 async function usePhoto(file) {
   const d = ui.draft || { isNew: true, id: uid(), name: '', type: 'top', colors: [], patterned: false, goodFor: ['casual'], note: '', hidden: false, auto: true, touched: new Set(), unsure: [] }; keepText();
-  openSheet(`<div class="busy">${pal()}<h2>Cutting it out…</h2><p>The first time takes longer, because the app has to fetch a 20 MB cutter. Wi-Fi is best.</p></div>`); ui.draft = d; await paint();
+  openSheet(`<div class="busy">${pal()}<h2>Cutting it out…</h2><p>The first time takes longer, because the app has to fetch about 65 MB. Wi-Fi is best.</p></div>`); ui.draft = d; await paint();
   try {
     const src = await Photo.read(file); if (ui.draft !== d || !sheet.open) return;
     d.source = src; d.already = Photo.hasHoles(src); d.cut = true; d.light = true; d.mask = null;
     if (!d.already) { d.mask = await Photo.findItem(src); if (ui.draft !== d || !sheet.open) return; if (d.mask.kept < 0.03 || d.mask.kept > 0.95) d.cut = false; }
-    if (d.auto) { prefill(d); for (let i = d.turnBy; i > 0; i--) quarter(d); } redoPhoto(d); itemSheet(); sheet.scrollTop = 0;
+    d.kind = null; if (d.auto) { prefill(d); for (let i = d.turnBy; i > 0; i--) quarter(d); } redoPhoto(d); second(d); itemSheet(); sheet.scrollTop = 0;
     if (d.mask && !d.mask.smart) toast('The better cutter couldn’t load, so this is a rough cut. Try again with internet.');
   } catch (err) { console.error(err); closeSheet(); toast('That picture could not be opened. Try a different one.'); }
 }
@@ -475,14 +509,26 @@ const act = {
   swipeDone() { ui.tab = 'today'; if (ui.swipeLog.length) S.meta.today = null; render(); }, like() { rate('like'); }, nope() { rate('dislike'); },
   async unswipe() { const id = ui.swipeLog.pop(), e = S.events.find(x => x.id === id); if (!e || busy) return; ui.swipe = e.ids.map(item).filter(Boolean); await dropEvent(id); render(); },
   edit(b) { const i = item(b.dataset.id); ui.draft = { ...i, colors: [...i.colors], goodFor: [...i.goodFor], isCut: i.cut }; itemSheet(); sheet.scrollTop = 0; },
-  turn() { keepText(); const d = ui.draft; quarter(d); redoPhoto(d); itemSheet(); },
+  turn() { keepText(); const d = ui.draft; quarter(d); redoPhoto(d); second(d); itemSheet(); },
   cut() { keepText(); const d = ui.draft; d.cut = !d.cut; redoPhoto(d); itemSheet(); }, lighting() { keepText(); const d = ui.draft; d.light = !d.light; redoPhoto(d); itemSheet(); },
-  touch() { keepText(); touchSheet(); }, untap() { const d = ui.draft; d.mask = d.steps.pop(); touchSheet(); }, touched() { const d = ui.draft; if (d.auto && d.steps && d.steps.length) prefill(d); redoPhoto(d); itemSheet(); sheet.scrollTop = 0; },
+  touch() { keepText(); touchSheet(); }, untap() { const d = ui.draft; d.mask = d.steps.pop(); touchSheet(); }, touched() { const d = ui.draft; if (d.auto && d.steps && d.steps.length) { prefill(d); useKind(d); } redoPhoto(d); itemSheet(); sheet.scrollTop = 0; },
   dType(b) { keepText(); const d = ui.draft; d.type = b.dataset.v; touch(d, 'type'); if (d.auto) { if (!d.touched.has('for')) d.goodFor = usual(d.type); rename(d); } itemSheet(); }, dSleeve(b) { keepText(); ui.draft.sleeve = b.dataset.v; touch(ui.draft, 'sleeve'); itemSheet(); }, dPattern(b) { keepText(); const d = ui.draft; d.patterned = b.dataset.v === '1'; touch(d, 'pattern'); rename(d); if (d.source) redoPhoto(d); itemSheet(); }, dFor(b) { keepText(); touch(ui.draft, 'for'); ui.draft.goodFor = flip(ui.draft.goodFor, b.dataset.v); itemSheet(); },
   dColour(b) { keepText(); const d = ui.draft; if (d.colors.length === 4 && !d.colors.includes(b.dataset.v)) return toast('Four colours at most. Tap one to take it off.'); d.colors = flip(d.colors, b.dataset.v); touch(d, 'colour'); if (d.colors.length) rename(d); itemSheet(); },
+  newColour() { keepText(); const d = ui.draft; if (d.colors.length === 4) return toast('Four colours at most. Tap one to take it off first.'); d.mix = { old: null, name: '', hex: '#cccccc', like: 'grey' }; colourSheet(); },
+  editColour(b) { keepText(); const o = E.ownColour(b.dataset.v); ui.draft.mix = { old: b.dataset.v, ...o, chose: true }; colourSheet(); },
+  async saveColour() {
+    const d = ui.draft, m = d.mix, name = $('#mixName').value.replace(/[#~|]/g, '').replace(/\s+/g, ' ').trim(), low = name.toLowerCase(); m.name = name; if (!name) return toast('Give it a name first.');
+    if ([...Object.keys(Photo.PALETTE), ...myColours(d)].some(k => k !== m.old && word(k).toLowerCase() === low)) return toast('You already have a colour with that name.');
+    const key = `${name}${m.hex.toLowerCase()}~${m.like}`; d.made = [...(d.made || []).filter(k => k !== m.old), key];
+    if (m.old) { // the same colour on her other pieces changes too
+      const swap = l => l.map(k => k === m.old ? key : k), rows = S.items.filter(i => i.colors.includes(m.old)).map(i => ({ ...i, colors: swap(i.colors) }));
+      if (rows.length) { if (!await save(() => Store.write({ items: rows }, false))) return; S.items = S.items.map(i => rows.find(r => r.id === i.id) || i); retrain(); } d.colors = swap(d.colors);
+    } else { const at = d.colors.indexOf(m.like); if (at >= 0) d.colors = d.colors.map((k, i) => i === at ? key : k); else if (d.auto && !d.touched.has('colour') && !d.patterned) d.colors = [key]; else d.colors = [...d.colors, key]; }
+    touch(d, 'colour'); if (d.auto) rename(d); itemSheet(); toast(m.old ? 'Colour changed.' : `${name} added.`);
+  },
   async saveItem() {
     keepText(); const d = ui.draft; if (!d.colors.length) return toast('Pick at least one colour.'); if (!d.goodFor.length) return toast('Pick at least one kind of outing.');
-    const row = { id: d.id, name: d.name.trim() || `${COLOUR[d.colors[0]] || d.colors[0]} ${TYPE_ONE[d.type].toLowerCase()}`.replace(/^./, c => c.toUpperCase()), type: d.type, colors: d.colors, patterned: d.patterned, goodFor: E.OUTINGS.filter(o => d.goodFor.includes(o)), hidden: !!d.hidden, note: d.note.trim(), cut: !!d.isCut, img: d.img, warm: d.warm, dry: d.dry, sleeve: d.type === 'top' || d.type === 'dress' ? E.sleeveOf(d) : undefined, added: d.added || Date.now() };
+    const row = { id: d.id, name: d.name.trim() || `${word(d.colors[0])} ${TYPE_ONE[d.type].toLowerCase()}`.replace(/^./, c => c.toUpperCase()), type: d.type, colors: d.colors, patterned: d.patterned, goodFor: E.OUTINGS.filter(o => d.goodFor.includes(o)), hidden: !!d.hidden, note: d.note.trim(), cut: !!d.isCut, img: d.img, warm: d.warm, dry: d.dry, sleeve: d.type === 'top' || d.type === 'dress' ? E.sleeveOf(d) : undefined, added: d.added || Date.now() };
     if (!await save(() => Store.put('items', row))) return;
     S.items = d.isNew ? [...S.items, row] : S.items.map(i => i.id === row.id ? row : i); S.meta.today = null; ui.swipe = null; retrain(); closeSheet(); if (ui.tab === 'today') ui.tab = 'wardrobe'; render(); toast(d.isNew ? 'Added.' : 'Saved.');
   },

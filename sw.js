@@ -1,6 +1,6 @@
 /* Lets the app open without internet. Online, it always fetches the newest version first. */
-const CACHE = 'padan-7';
-const FILES = ['./', 'index.html', 'style.css?v=7', 'engine.js?v=7', 'store.js?v=7', 'photo.js?v=7', 'extras.js?v=7', 'app.js?v=7', 'manifest.webmanifest', 'fonts/dynapuff.woff2', 'fonts/nunito.woff2', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'padan-8';
+const FILES = ['./', 'index.html', 'style.css?v=8', 'engine.js?v=8', 'store.js?v=8', 'photo.js?v=8', 'extras.js?v=8', 'app.js?v=8', 'kind.js?v=8', 'manifest.webmanifest', 'fonts/dynapuff.woff2', 'fonts/nunito.woff2', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('padan-') && n !== CACHE && n !== 'padan-cutter-1').map(n => caches.delete(n)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

@@ -1,2 +1,3 @@
 - `ort*`: ONNX Runtime Web 1.31.1, Microsoft, MIT License. https://github.com/microsoft/onnxruntime
 - `u2netp.onnx`: U-2-Net (small), Xuebin Qin and others, Apache License 2.0. https://github.com/xuebinqin/U-2-Net
+- `tinyclip.onnx`, `tinyclip-words.bin`: the picture half of TinyCLIP-ViT-40M-32-Text-19M (LAION-400M), compressed to 8 bits, and its scores for 27 clothing words. Microsoft, MIT License. https://github.com/wkcn/TinyCLIP

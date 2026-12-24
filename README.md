@@ -27,7 +27,7 @@ Push to `main`. Her wardrobe and history are stored on her phone and are not tou
 | `engine.js` | Outfit rules, ranking, learning, backup checks. No screen code, so it can be tested in Node |
 | `store.js` | Saves to IndexedDB on the phone |
 | `photo.js` | Cuts items out of photos, evens out the lighting, guesses the colour |
-| `vendor/` | The cutter: ONNX Runtime Web and the small U-2-Net model, fetched on first use and run on the phone |
+| `vendor/` | ONNX Runtime Web, the small U-2-Net cutter, and TinyCLIP, which tells jackets from tops. Fetched on first use and run on the phone |
 | `extras.js` | Weather (Open-Meteo), shop search (public Shopify Storefront API), and the "Which one?" picture |
 | `app.js`, `style.css` | Screens |
 | `sw.js` | Opens the app offline |

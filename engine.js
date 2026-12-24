@@ -7,7 +7,10 @@ const LOOK_DAYS = 14;    // the same look stays away for two weeks
 const GARMENT_DAYS = 3;  // the same top or dress stays away for three days
 const NEUTRAL = new Set(['black', 'white', 'cream', 'grey', 'beige', 'brown', 'navy', 'denim']);
 const GROUP = { lightblue: 'blue', maroon: 'red', denim: 'navy', butter: 'yellow' };
-const group = c => GROUP[c] || c;
+// A colour she made herself is written "Sage#9caf88~green": its name, its shade, and the everyday colour it pairs like.
+const ownColour = c => { const m = /^([^#~|]{1,24})#([0-9a-f]{6})~([a-z]{3,9})$/.exec(c || ''); return m && { name: m[1], hex: '#' + m[2], like: m[3] }; };
+const base = c => { const o = ownColour(c); return o ? o.like : c; };
+const group = c => { c = base(c); return GROUP[c] || c; };
 const CLASH = new Set(['pink|red', 'orange|pink', 'green|red', 'green|purple', 'orange|purple']);
 
 // Starting opinions, before she has told the app anything. Learning moves them.
@@ -31,7 +34,7 @@ const mainKey = items => items.filter(i => i.type === 'top' || i.type === 'botto
 function features(items) {
   const f = [], garments = items.filter(i => i.type !== 'tudung' && i.type !== 'shoes');
   const tudung = items.find(i => i.type === 'tudung');
-  const colour = i => (i.colors && i.colors[0]) || 'grey';
+  const colour = i => base(i.colors && i.colors[0]) || 'grey';
   for (const i of items) { f.push('i:' + i.id); f.push('k:' + i.type + ':' + colour(i)); }
   for (let a = 0; a < items.length; a++) for (let b = a + 1; b < items.length; b++) {
     const [x, y] = [items[a], items[b]];
@@ -283,7 +286,7 @@ function readBackup(text) {
   const items = d.items.map(i => {
     if (!i || typeof i.id !== 'string' || ids.has(i.id) || !TYPES.includes(i.type) || typeof i.img !== 'string' || !PIC.test(i.img)) throw new Error('That file is damaged, so nothing was changed.');
     ids.add(i.id);
-    return { id: i.id, name: String(i.name || 'Item').slice(0, 60), type: i.type, colors: (Array.isArray(i.colors) ? i.colors : []).map(String).slice(0, 4), patterned: !!i.patterned, goodFor: OUTINGS.filter(o => (i.goodFor || []).includes(o)), hidden: !!i.hidden, note: String(i.note || '').slice(0, 80), cut: !!i.cut, img: i.img, warm: typeof i.warm === 'boolean' ? i.warm : undefined, dry: typeof i.dry === 'boolean' ? i.dry : undefined, sleeve: ['long', 'short', 'none'].includes(i.sleeve) ? i.sleeve : undefined, added: Number(i.added) || 0, was: i.was && typeof i.was.name === 'string' && Array.isArray(i.was.colors) ? { name: i.was.name, colors: i.was.colors.map(String) } : undefined };
+    return { id: i.id, name: String(i.name || 'Item').slice(0, 60), type: i.type, colors: (Array.isArray(i.colors) ? i.colors : []).map(String).filter(c => /^[a-z]{3,9}$/.test(c) || ownColour(c)).slice(0, 4), patterned: !!i.patterned, goodFor: OUTINGS.filter(o => (i.goodFor || []).includes(o)), hidden: !!i.hidden, note: String(i.note || '').slice(0, 80), cut: !!i.cut, img: i.img, warm: typeof i.warm === 'boolean' ? i.warm : undefined, dry: typeof i.dry === 'boolean' ? i.dry : undefined, sleeve: ['long', 'short', 'none'].includes(i.sleeve) ? i.sleeve : undefined, added: Number(i.added) || 0, was: i.was && typeof i.was.name === 'string' && Array.isArray(i.was.colors) ? { name: i.was.name, colors: i.was.colors.map(String) } : undefined };
   });
   const events = (Array.isArray(d.events) ? d.events : []).filter(e => e && typeof e.id === 'string' && ['wear', 'like', 'dislike'].includes(e.kind) && Array.isArray(e.ids) && /^\d{4}-\d\d-\d\d$/.test(e.date)).map(e => ({ id: e.id, kind: e.kind, ids: e.ids.map(String), outing: OUTINGS.includes(e.outing) ? e.outing : 'any', date: e.date, t: Number(e.t) || 0, ...(typeof e.thumb === 'string' && PIC.test(e.thumb) ? { thumb: e.thumb } : {}) }));
   const bans = (Array.isArray(d.bans) ? d.bans : []).filter(b => b && typeof b.a === 'string' && typeof b.b === 'string').map(b => ({ id: pairKey(b.a, b.b), a: b.a, b: b.b }));
@@ -292,6 +295,6 @@ function readBackup(text) {
   return { items, events, bans, photos, trips, patch: d.patch === true };
 }
 
-const api = { TYPES, OUTINGS, LOOK_DAYS, GARMENT_DAYS, NEUTRAL, pairKey, daysBetween, dateString, rng, order, lookKey, mainKey, features, train, score, suggest, nextSwipe, missing, readBackup, tudungsFor, applyPatch, isWarm, keepDry, sleeveOf, needsCover, packTrip, toBuy };
+const api = { ownColour, base, TYPES, OUTINGS, LOOK_DAYS, GARMENT_DAYS, NEUTRAL, pairKey, daysBetween, dateString, rng, order, lookKey, mainKey, features, train, score, suggest, nextSwipe, missing, readBackup, tudungsFor, applyPatch, isWarm, keepDry, sleeveOf, needsCover, packTrip, toBuy };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);
